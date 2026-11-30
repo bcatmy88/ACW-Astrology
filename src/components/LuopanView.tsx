@@ -95,7 +95,7 @@ function getSittingMountain(facingDeg: number): MountainData {
 
 // Calculate Fenjin deviation (兼向分金)
 function getFenjinStatus(deg: number, mountain: MountainData): string {
-  const diff = Math.abs(((deg - mountain.centerDeg + 180) % 360) - 180);
+  const diff = Math.abs((((deg - mountain.centerDeg) % 360) + 540) % 360 - 180);
   if (diff <= 3.0) {
     return '正针清纯 (正线大吉)';
   } else if (diff <= 4.5) {
@@ -105,19 +105,31 @@ function getFenjinStatus(deg: number, mountain: MountainData): string {
   }
 }
 
+// Shortest signed angular difference from a to b in [-180, 180]
+function shortestAngleDelta(fromDeg: number, toDeg: number): number {
+  return (((toDeg - fromDeg) % 360) + 540) % 360 - 180;
+}
+
 export default function LuopanView({ onOpenMenu, lang = 'zh', onToggleLang }: LuopanViewProps) {
-  // Heading degree: 0° is North
+  // Heading degree: 0° is North (normalized [0, 360))
   const [heading, setHeading] = useState<number>(0);
+  // Continuous unwrapped angle for CSS rotation so crossing 0°/360° never spins 359° backwards
+  const [visualAngle, setVisualAngle] = useState<number>(0);
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [useDeviceSensor, setUseDeviceSensor] = useState<boolean>(false);
-  const [sensorSupported, setSensorSupported] = useState<boolean>(false);
-  const [hasPermission, setHasPermission] = useState<boolean>(false);
+  const [sensorNotice, setSensorNotice] = useState<string | null>(null);
+
+  // Smoothing & sensor state refs
+  const smoothedHeadingRef = useRef<number | null>(null);
+  const displayedHeadingRef = useRef<number>(0);
+  const visualAngleRef = useRef<number>(0);
 
   // Drag interaction state
   const dialRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef<boolean>(false);
   const dragStartAngleRef = useRef<number>(0);
   const initialHeadingRef = useRef<number>(0);
+  const initialVisualAngleRef = useRef<number>(0);
 
   // Geolocation state
   const [locationText, setLocationText] = useState<string>('定位中...');
@@ -145,7 +157,6 @@ export default function LuopanView({ onOpenMenu, lang = 'zh', onToggleLang }: Lu
       },
       (err) => {
         console.warn('Geolocation error:', err.message);
-        // Fallback default
         setLocationText('吉隆坡 (3.1390° N, 101.6869° E)');
         setIsLoadingLoc(false);
       },
@@ -157,66 +168,149 @@ export default function LuopanView({ onOpenMenu, lang = 'zh', onToggleLang }: Lu
     fetchLocation();
   }, []);
 
-  // Handle Device Orientation Sensor (supports Android deviceorientationabsolute and iOS webkitCompassHeading)
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const isSupported = 'DeviceOrientationEvent' in window || 'ondeviceorientationabsolute' in window;
-      setSensorSupported(isSupported);
-    }
-  }, []);
-
+  // Device Orientation Sensor with single-source lock, circular low-pass smoothing & deadband
   useEffect(() => {
     if (!useDeviceSensor || isLocked) return;
 
-    const handleOrientation = (e: any) => {
-      let compassHeading: number | null = null;
-      // 1. iOS Safari webkitCompassHeading (0° = Magnetic North, clockwise)
-      if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) {
-        compassHeading = e.webkitCompassHeading;
-      } 
-      // 2. Android Chrome / WebView (deviceorientationabsolute or deviceorientation)
-      else if (e.alpha !== null && e.alpha !== undefined && !isNaN(e.alpha)) {
-        // e.alpha represents counter-clockwise degrees from North: [0, 360]
-        // Convert to compass clockwise heading: (360 - alpha) % 360
-        compassHeading = (360 - e.alpha) % 360;
+    let hasReceivedEvent = false;
+    let lockedToAbsolute = false;
+    let allowRelativeFallback = false;
+    let rafId = 0;
+    let lastCommitTime = 0;
+    smoothedHeadingRef.current = displayedHeadingRef.current;
+
+    const getScreenOffset = (): number => {
+      if (typeof window === 'undefined') return 0;
+      const angle = window.screen?.orientation?.angle ?? (window as any).orientation ?? 0;
+      return typeof angle === 'number' && !Number.isNaN(angle) ? angle : 0;
+    };
+
+    const feedHeadingSample = (rawDeg: number) => {
+      if (isDraggingRef.current) return;
+      const normalized = ((rawDeg % 360) + 360) % 360;
+      hasReceivedEvent = true;
+      setSensorNotice(null);
+
+      if (smoothedHeadingRef.current === null) {
+        smoothedHeadingRef.current = normalized;
+        return;
       }
 
-      if (compassHeading !== null && !isNaN(compassHeading)) {
-        setHeading(Math.round(compassHeading * 10) / 10);
+      const delta = shortestAngleDelta(smoothedHeadingRef.current, normalized);
+      // Adaptive exponential moving average: smooth out jitter when steady, stay responsive when turning
+      const alpha = Math.abs(delta) > 25 ? 0.25 : 0.12;
+      smoothedHeadingRef.current = (smoothedHeadingRef.current + delta * alpha + 360) % 360;
+    };
+
+    const handleAbsolute = (e: any) => {
+      if (e.alpha === null || e.alpha === undefined || Number.isNaN(e.alpha)) return;
+      lockedToAbsolute = true;
+      const compassHeading = (360 - e.alpha + getScreenOffset()) % 360;
+      feedHeadingSample(compassHeading);
+    };
+
+    const handleStandard = (e: any) => {
+      // Never mix relative deviceorientation with deviceorientationabsolute (prevents wild jumping)
+      if (lockedToAbsolute) return;
+
+      // 1. iOS Safari webkitCompassHeading (already true/magnetic clockwise heading)
+      if (typeof e.webkitCompassHeading === 'number' && !Number.isNaN(e.webkitCompassHeading)) {
+        lockedToAbsolute = true;
+        feedHeadingSample(e.webkitCompassHeading);
+        return;
+      }
+
+      // 2. Standards-compliant absolute deviceorientation
+      if (e.absolute === true && typeof e.alpha === 'number' && !Number.isNaN(e.alpha)) {
+        lockedToAbsolute = true;
+        feedHeadingSample((360 - e.alpha + getScreenOffset()) % 360);
+        return;
+      }
+
+      // 3. Relative fallback ONLY if no absolute sensor fires
+      if (allowRelativeFallback && typeof e.alpha === 'number' && !Number.isNaN(e.alpha)) {
+        feedHeadingSample((360 - e.alpha + getScreenOffset()) % 360);
       }
     };
 
-    // Modern Android Chromium uses 'deviceorientationabsolute' for absolute magnetic orientation
-    if ('ondeviceorientationabsolute' in window) {
-      window.addEventListener('deviceorientationabsolute' as any, handleOrientation, true);
+    const hasAbsoluteEventSupport = 'ondeviceorientationabsolute' in window;
+    if (hasAbsoluteEventSupport) {
+      window.addEventListener('deviceorientationabsolute' as any, handleAbsolute, true);
     }
-    window.addEventListener('deviceorientation', handleOrientation, true);
+    window.addEventListener('deviceorientation', handleStandard, true);
+
+    // If absolute event doesn't arrive within 700ms, allow standard fallback
+    const fallbackTimer = window.setTimeout(() => {
+      if (!lockedToAbsolute) {
+        allowRelativeFallback = true;
+      }
+    }, 700);
+
+    // If no sensor events arrive at all within 2s (e.g. desktop browser), show clear inline notice
+    const noSensorTimer = window.setTimeout(() => {
+      if (!hasReceivedEvent) {
+        setSensorNotice('当前设备未检测到实景罗盘传感器，可直接拖动罗盘旋转');
+        setUseDeviceSensor(false);
+      }
+    }, 2000);
+
+    // Throttled RAF commit loop with deadband so digits stay steady and readable
+    const tick = (ts: number) => {
+      if (
+        !isDraggingRef.current &&
+        smoothedHeadingRef.current !== null &&
+        ts - lastCommitTime >= 55
+      ) {
+        const diff = shortestAngleDelta(displayedHeadingRef.current, smoothedHeadingRef.current);
+        if (Math.abs(diff) >= 0.4) {
+          const nextHeading = Math.round(smoothedHeadingRef.current * 10) / 10;
+          const nextNormalized = ((nextHeading % 360) + 360) % 360;
+          const visualDiff = shortestAngleDelta(displayedHeadingRef.current, nextNormalized);
+          displayedHeadingRef.current = nextNormalized;
+          visualAngleRef.current += visualDiff;
+          setHeading(nextNormalized);
+          setVisualAngle(visualAngleRef.current);
+          lastCommitTime = ts;
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
 
     return () => {
-      if ('ondeviceorientationabsolute' in window) {
-        window.removeEventListener('deviceorientationabsolute' as any, handleOrientation, true);
+      window.clearTimeout(fallbackTimer);
+      window.clearTimeout(noSensorTimer);
+      cancelAnimationFrame(rafId);
+      if (hasAbsoluteEventSupport) {
+        window.removeEventListener('deviceorientationabsolute' as any, handleAbsolute, true);
       }
-      window.removeEventListener('deviceorientation', handleOrientation, true);
+      window.removeEventListener('deviceorientation', handleStandard, true);
     };
   }, [useDeviceSensor, isLocked]);
 
   const requestSensorPermission = async () => {
+    setSensorNotice(null);
+    if (useDeviceSensor) {
+      setUseDeviceSensor(false);
+      return;
+    }
+
     // iOS 13+ permission request
     if (typeof (DeviceOrientationEvent as any)?.requestPermission === 'function') {
       try {
         const response = await (DeviceOrientationEvent as any).requestPermission();
         if (response === 'granted') {
-          setHasPermission(true);
           setUseDeviceSensor(true);
         } else {
-          alert('需要授权罗盘传感器权限以使用实时方向');
+          setSensorNotice('需要授权罗盘传感器权限以使用实时方向');
         }
       } catch (err) {
         console.error(err);
+        setSensorNotice('无法启动传感器，请检查浏览器权限或手动拖动罗盘');
       }
     } else {
       // Android / Standard Browsers
-      setUseDeviceSensor(prev => !prev);
+      setUseDeviceSensor(true);
     }
   };
 
@@ -235,23 +329,34 @@ export default function LuopanView({ onOpenMenu, lang = 'zh', onToggleLang }: Lu
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (isLocked) return;
+    // Switch cleanly to manual mode when user grabs the dial
+    if (useDeviceSensor) {
+      setUseDeviceSensor(false);
+    }
+    setSensorNotice(null);
     isDraggingRef.current = true;
     const angle = getAngleFromEvent(e.clientX, e.clientY);
     dragStartAngleRef.current = angle;
-    initialHeadingRef.current = heading;
+    initialHeadingRef.current = displayedHeadingRef.current;
+    initialVisualAngleRef.current = visualAngleRef.current;
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
     if (!isDraggingRef.current || isLocked) return;
     const currentAngle = getAngleFromEvent(e.clientX, e.clientY);
-    const delta = currentAngle - dragStartAngleRef.current;
-    // Rotate counter to drag so dial follows pointer
-    let newHeading = (initialHeadingRef.current - delta + 360) % 360;
-    setHeading(Math.round(newHeading * 10) / 10);
+    const stepDelta = shortestAngleDelta(dragStartAngleRef.current, currentAngle);
+    dragStartAngleRef.current = currentAngle;
+    // Rotate counter to drag so dial follows pointer smoothly past 360°
+    const nextVisual = visualAngleRef.current - stepDelta;
+    const newHeading = Math.round((((nextVisual % 360) + 360) % 360) * 10) / 10;
+    displayedHeadingRef.current = newHeading;
+    visualAngleRef.current = nextVisual;
+    setHeading(newHeading);
+    setVisualAngle(nextVisual);
   };
 
-  const handlePointerUp = (e: React.PointerEvent) => {
+  const handlePointerUp = () => {
     isDraggingRef.current = false;
   };
 
@@ -324,11 +429,17 @@ export default function LuopanView({ onOpenMenu, lang = 'zh', onToggleLang }: Lu
 
       {/* 2. MAIN LUOPAN DIAL CONTAINER (天圆地方黑金尊贵设计) */}
       <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3 sm:p-5 shadow-2xl flex flex-col items-center relative overflow-hidden">
+        {sensorNotice && (
+          <div className="w-full mb-2 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-semibold text-center">
+            {sensorNotice}
+          </div>
+        )}
+
         {/* Top Direction Banner */}
         <div className="flex items-center justify-between w-full mb-2 px-1">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-zinc-400">当前朝向:</span>
-            <span className="text-base sm:text-lg font-black text-gold font-mono tracking-tight">
+            <span className="text-base sm:text-lg font-black text-gold font-mono tabular-nums tracking-tight">
               {heading.toFixed(1)}°
             </span>
             <span className="px-2 py-0.5 rounded bg-gold/15 border border-gold/30 text-gold text-xs font-black">
@@ -347,6 +458,7 @@ export default function LuopanView({ onOpenMenu, lang = 'zh', onToggleLang }: Lu
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
           className="relative w-72 h-72 sm:w-84 sm:h-84 md:w-96 md:h-96 touch-none select-none flex items-center justify-center mx-auto my-2 cursor-grab active:cursor-grabbing"
         >
           {/* Outer Square Chassis (天圆地方底座) */}
@@ -358,12 +470,12 @@ export default function LuopanView({ onOpenMenu, lang = 'zh', onToggleLang }: Lu
             <div className="absolute bottom-1.5 right-2 text-[9px] font-black text-gold/40">玄空大卦</div>
           </div>
 
-          {/* Rotating Plate (内圆转盘) - Rotates with -heading */}
+          {/* Rotating Plate (内圆转盘) - Uses continuous visualAngle to avoid 0°/360° snap-spin */}
           <div 
             className="relative w-[92%] h-[92%] rounded-full shadow-[0_0_20px_rgba(0,0,0,0.8)] transition-transform ease-out"
             style={{ 
-              transform: `rotate(${-heading}deg)`,
-              transitionDuration: isDraggingRef.current ? '0ms' : '200ms'
+              transform: `rotate(${-visualAngle}deg)`,
+              transitionDuration: isDraggingRef.current ? '0ms' : '120ms'
             }}
           >
             <svg viewBox="0 0 400 400" className="w-full h-full drop-shadow-md">

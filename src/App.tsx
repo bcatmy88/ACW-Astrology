@@ -48,7 +48,8 @@ import {
   X,
   ZoomIn,
   ZoomOut,
-  RotateCcw
+  RotateCcw,
+  FolderKanban
 } from 'lucide-react';
 import * as Astronomy from 'astronomy-engine';
 import { clsx, type ClassValue } from 'clsx';
@@ -73,6 +74,7 @@ import LanguageToggle from './components/LanguageToggle';
 import NotificationModal from './components/NotificationModal';
 import PdfShareModal from './components/PdfShareModal';
 import LuopanView from './components/LuopanView';
+import FormulaEngineView from './components/FormulaEngineView';
 
 // --- Types ---
 interface BaziData {
@@ -635,7 +637,7 @@ function DestinyCard({ client, onReplace }: { client: SavedClient, onReplace: ()
 
 // --- Main App ---
 export default function App() {
-  const [view, setView] = useState<'list' | 'form' | 'analyze' | 'cases' | 'notes' | 'backup' | 'appointments' | 'settings' | 'luopan'>('list');
+  const [view, setView] = useState<'list' | 'form' | 'analyze' | 'cases' | 'notes' | 'backup' | 'appointments' | 'settings' | 'luopan' | 'formula'>('list');
   const [searchQuery, setSearchQuery] = useState('');
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
   const [cases, setCases] = useState<CaseItem[]>([]);
@@ -1923,54 +1925,70 @@ export default function App() {
                 animate={{ x: 0 }}
                 exit={{ x: '-100%' }}
                 transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                className="fixed top-0 left-0 bottom-0 w-[280px] bg-zinc-950 border-r border-zinc-900 z-[101] shadow-2xl p-6 flex flex-col gap-6"
-                style={{ paddingTop: 'max(1.5rem, calc(env(safe-area-inset-top, 0px) + 1rem))', paddingBottom: 'max(1.5rem, calc(env(safe-area-inset-bottom, 0px) + 1rem))' }}
+                className="fixed top-0 left-0 bottom-0 w-[272px] bg-zinc-950 border-r border-zinc-900 z-[101] shadow-2xl px-4 pb-4 flex flex-col gap-3 overflow-hidden"
+                style={{ paddingTop: 'max(3.25rem, calc(env(safe-area-inset-top, 0px) + 1.5rem))', paddingBottom: 'max(1rem, calc(env(safe-area-inset-bottom, 0px) + 0.75rem))' }}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col">
-                    <h1 className="text-base font-bold text-white tracking-wide leading-none">
+                    <h1 className="text-base font-black text-white tracking-wide leading-none">
                       {lang === 'zh' ? '阿赞旺命理' : 'ACW Destiny'}
                     </h1>
-                    <span className="text-[10px] text-gold font-bold tracking-[0.2em] uppercase mt-1">ACW Destiny System</span>
+                    <span className="text-[10px] text-gold font-bold tracking-[0.18em] uppercase mt-1">ACW Destiny System</span>
                   </div>
                   <button 
                     onClick={() => setIsSideMenuOpen(false)} 
-                    className="w-9 h-9 flex items-center justify-center hover:bg-zinc-900 rounded-xl text-zinc-400 hover:text-white transition-colors cursor-pointer active:scale-95"
+                    className="w-8 h-8 flex items-center justify-center hover:bg-zinc-900 rounded-xl text-zinc-400 hover:text-white transition-colors cursor-pointer active:scale-95"
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between py-2 px-3 bg-zinc-900/60 border border-zinc-900 rounded-xl">
+                <div className="flex items-center justify-between py-1.5 px-3 bg-zinc-900/60 border border-zinc-900 rounded-xl">
                   <span className="text-xs font-semibold text-zinc-400">
                     {lang === 'zh' ? '系统语言' : 'Language'}
                   </span>
                   <LanguageToggle lang={lang} onToggle={handleSetLang} />
                 </div>
                 
-                <nav className="flex flex-col gap-2">
-                  <button 
+                <nav className="flex flex-col gap-1.5">
+                  <button
                     onClick={() => {
                       setView('list');
                       setIsSideMenuOpen(false);
                     }}
                     className={cn(
-                      "flex items-center justify-between p-3.5 rounded-xl transition-all font-bold text-sm min-h-[46px] cursor-pointer",
-                      view === 'list' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
+                      "flex items-center justify-between px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] cursor-pointer",
+                      view === 'list' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
                     )}
                   >
                     <div className="flex items-center gap-3">
-                      <Home className="w-5 h-5" />
+                      <Home className="w-[18px] h-[18px] shrink-0" />
                       <span>{lang === 'zh' ? '档案' : 'Archives'}</span>
                     </div>
                     {savedClients.length > 0 && (
                       <span className={cn(
-                        "text-xs font-bold px-2 py-0.5 rounded-full",
+                        "text-xs font-bold px-2 py-0.5 rounded-full tabular-nums",
                         view === 'list' ? "bg-zinc-950/20 text-zinc-950" : "bg-zinc-900 text-gold border border-gold/30"
                       )}>
                         {savedClients.length}
                       </span>
                     )}
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setView('formula');
+                      setIsSideMenuOpen(false);
+                    }}
+                    className={cn(
+                      "flex items-center justify-between px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] cursor-pointer",
+                      view === 'formula' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
+                    )}
+                  >
+                    <div className="flex items-center gap-3">
+                      <FolderKanban className="w-[18px] h-[18px] shrink-0" />
+                      <span>大数据</span>
+                    </div>
                   </button>
 
                   <button 
@@ -1979,12 +1997,12 @@ export default function App() {
                       setIsSideMenuOpen(false);
                     }}
                     className={cn(
-                      "flex items-center justify-between p-3.5 rounded-xl transition-all font-bold text-sm min-h-[46px] cursor-pointer",
-                      view === 'luopan' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
+                      "flex items-center justify-between px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] cursor-pointer",
+                      view === 'luopan' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
                     )}
                   >
                     <div className="flex items-center gap-3">
-                      <Compass className="w-5 h-5" />
+                      <Compass className="w-[18px] h-[18px] shrink-0" />
                       <span>{lang === 'zh' ? '罗盘' : 'Luopan'}</span>
                     </div>
                   </button>
@@ -1995,17 +2013,17 @@ export default function App() {
                       setIsSideMenuOpen(false);
                     }}
                     className={cn(
-                      "flex items-center justify-between p-3.5 rounded-xl transition-all font-bold text-sm min-h-[46px] cursor-pointer",
-                      view === 'appointments' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
+                      "flex items-center justify-between px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] cursor-pointer",
+                      view === 'appointments' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
                     )}
                   >
                     <div className="flex items-center gap-3">
-                      <CalendarDays className="w-5 h-5" />
+                      <CalendarDays className="w-[18px] h-[18px] shrink-0" />
                       <span>{lang === 'zh' ? '预约' : 'Appointments'}</span>
                     </div>
                     {appointments.length > 0 && (
                       <span className={cn(
-                        "text-xs font-bold px-2 py-0.5 rounded-full",
+                        "text-xs font-bold px-2 py-0.5 rounded-full tabular-nums",
                         view === 'appointments' ? "bg-zinc-950/20 text-zinc-950" : "bg-zinc-900 text-gold border border-gold/30"
                       )}>
                         {appointments.length}
@@ -2019,17 +2037,17 @@ export default function App() {
                       setIsSideMenuOpen(false);
                     }}
                     className={cn(
-                      "flex items-center justify-between p-3.5 rounded-xl transition-all font-bold text-sm min-h-[46px] cursor-pointer",
-                      view === 'cases' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
+                      "flex items-center justify-between px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] cursor-pointer",
+                      view === 'cases' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
                     )}
                   >
                     <div className="flex items-center gap-3">
-                      <ClipboardList className="w-5 h-5" />
+                      <ClipboardList className="w-[18px] h-[18px] shrink-0" />
                       <span>{lang === 'zh' ? '个案' : 'Cases'}</span>
                     </div>
                     {cases.length > 0 && (
                       <span className={cn(
-                        "text-xs font-bold px-2 py-0.5 rounded-full",
+                        "text-xs font-bold px-2 py-0.5 rounded-full tabular-nums",
                         view === 'cases' ? "bg-zinc-950/20 text-zinc-950" : "bg-zinc-900 text-gold border border-gold/30"
                       )}>
                         {cases.length}
@@ -2043,17 +2061,17 @@ export default function App() {
                       setIsSideMenuOpen(false);
                     }}
                     className={cn(
-                      "flex items-center justify-between p-3.5 rounded-xl transition-all font-bold text-sm min-h-[46px] cursor-pointer",
-                      view === 'notes' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
+                      "flex items-center justify-between px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] cursor-pointer",
+                      view === 'notes' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
                     )}
                   >
                     <div className="flex items-center gap-3">
-                      <BookOpen className="w-5 h-5" />
+                      <BookOpen className="w-[18px] h-[18px] shrink-0" />
                       <span>{lang === 'zh' ? '笔记' : 'Notes'}</span>
                     </div>
                     {notes.length > 0 && (
                       <span className={cn(
-                        "text-xs font-bold px-2 py-0.5 rounded-full",
+                        "text-xs font-bold px-2 py-0.5 rounded-full tabular-nums",
                         view === 'notes' ? "bg-zinc-950/20 text-zinc-950" : "bg-zinc-900 text-gold border border-gold/30"
                       )}>
                         {notes.length}
@@ -2067,11 +2085,11 @@ export default function App() {
                       setIsSideMenuOpen(false);
                     }}
                     className={cn(
-                      "flex items-center gap-3 p-3.5 rounded-xl transition-all font-bold text-sm min-h-[46px] cursor-pointer",
-                      view === 'backup' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
+                      "flex items-center gap-3 px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] cursor-pointer",
+                      view === 'backup' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
                     )}
                   >
-                    <Database className="w-5 h-5" />
+                    <Database className="w-[18px] h-[18px] shrink-0" />
                     <span>{lang === 'zh' ? '备份' : 'Backup'}</span>
                   </button>
 
@@ -2081,28 +2099,28 @@ export default function App() {
                       setIsSideMenuOpen(false);
                     }}
                     className={cn(
-                      "flex items-center gap-3 p-3.5 rounded-xl transition-all font-bold text-sm min-h-[46px] cursor-pointer",
-                      view === 'settings' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
+                      "flex items-center gap-3 px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] cursor-pointer",
+                      view === 'settings' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
                     )}
                   >
-                    <Settings className="w-5 h-5" />
+                    <Settings className="w-[18px] h-[18px] shrink-0" />
                     <span>{lang === 'zh' ? '设置' : 'Settings'}</span>
                   </button>
 
-                  {/* 待办提醒 placed at the very bottom of the sidebar menu */}
+                  {/* 待办提醒 */}
                   <button 
                     onClick={() => {
                       setIsSideMenuOpen(false);
                       setIsNotificationOpen(true);
                     }}
-                    className="flex items-center justify-between p-3.5 rounded-xl transition-all font-bold text-sm min-h-[46px] text-amber-300 hover:bg-amber-500/10 hover:text-amber-200 border border-amber-500/30 hover:border-amber-500/50 mt-2 cursor-pointer"
+                    className="flex items-center justify-between px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] text-amber-300 hover:bg-amber-500/10 hover:text-amber-200 border border-amber-500/30 hover:border-amber-500/50 mt-1 cursor-pointer"
                   >
                     <div className="flex items-center gap-3">
-                      <Bell className="w-5 h-5 text-gold" />
+                      <Bell className="w-[18px] h-[18px] text-gold shrink-0" />
                       <span>{lang === 'zh' ? '待办提醒' : 'Notifications'}</span>
                     </div>
                     {todayUnfinishedCount > 0 && (
-                      <span className="text-xs font-black px-2 py-0.5 rounded-full bg-amber-500 text-zinc-950 border border-amber-400 shadow-sm animate-pulse">
+                      <span className="text-xs font-black px-2 py-0.5 rounded-full bg-amber-500 text-zinc-950 border border-amber-400 shadow-sm">
                         {todayUnfinishedCount}
                       </span>
                     )}
@@ -5213,6 +5231,15 @@ export default function App() {
           onOpenMenu={() => setIsSideMenuOpen(true)}
           lang={lang}
           onToggleLang={handleSetLang}
+        />
+      )}
+
+      {/* VIEW: FORMULA ENGINE (大数据分类) */}
+      {view === 'formula' && (
+        <FormulaEngineView
+          savedClients={savedClients}
+          onOpenMenu={() => setIsSideMenuOpen(true)}
+          onInspectClient={(client) => loadClient(client)}
         />
       )}
 
