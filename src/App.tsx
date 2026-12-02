@@ -89,9 +89,21 @@ interface BaziData {
 // --- Utilities ---
 function calculateWesternAge(birthDateStr: string) {
   if (!birthDateStr) return 0;
-  const year = parseInt(birthDateStr.split('-')[0]);
+  const parts = birthDateStr.split('-').map(Number);
+  const year = parts[0];
+  const month = parts[1];
+  const day = parts[2];
+  if (!year || Number.isNaN(year)) return 0;
   const now = new Date();
-  return now.getFullYear() - year;
+  let age = now.getFullYear() - year;
+  if (month && day) {
+    const curMonth = now.getMonth() + 1;
+    const curDay = now.getDate();
+    if (curMonth < month || (curMonth === month && curDay < day)) {
+      age -= 1;
+    }
+  }
+  return Math.max(0, age);
 }
 
 const getYearAge = calculateWesternAge;

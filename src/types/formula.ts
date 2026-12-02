@@ -51,10 +51,20 @@ export interface FormulaVersionSnapshot {
   changeNote?: string;
 }
 
+export type FormulaCardColor =
+  | 'default'
+  | 'red'
+  | 'cyan'
+  | 'amber'
+  | 'emerald'
+  | 'purple'
+  | 'blue';
+
 export interface DestinyFormula {
   id: string;
   name: string;
   description: string;
+  color?: FormulaCardColor;
   yearMode: YearMode;
   fixedYear?: number;
   fixedMonth?: number;

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Plus,
   Trash2,
@@ -13,6 +13,9 @@ import {
   Check,
   Users,
   X,
+  UserPlus,
+  Database,
+  GripVertical,
 } from 'lucide-react';
 import type { SavedClient } from '../../types';
 import type {
@@ -20,6 +23,7 @@ import type {
   ConditionLeaf,
   DestinyFormula,
   DestinySystem,
+  FormulaCardColor,
   FormulaNode,
   FormulaOperator,
   YearMode,
@@ -48,18 +52,114 @@ interface FormulaBuilderTabProps {
   onSaveFormula: (formula: DestinyFormula) => void;
   onDuplicateFormula: (formula: DestinyFormula) => void;
   onDeleteFormula: (formulaId: string) => void;
+  onReorderFormulas: (orderedIds: string[]) => void;
   onInspectClient?: (client: SavedClient) => void;
 }
 
 const SYSTEMS: DestinySystem[] = ['bazi', 'astrology', 'numerology', 'houses'];
 
-const HOUSE_NATURE_COLOR: Record<string, string> = {
-  大吉: 'text-amber-300',
-  吉: 'text-emerald-400',
-  中性: 'text-zinc-300',
-  凶: 'text-orange-400',
-  大凶: 'text-rose-400',
+const CARD_COLOR_THEMES: Record<
+  FormulaCardColor,
+  {
+    label: string;
+    swatch: string;
+    card: string;
+    divider: string;
+    tableHead: string;
+    titleText: string;
+    countText: string;
+  }
+> = {
+  default: {
+    label: '默认',
+    swatch: 'bg-zinc-500',
+    card: 'bg-zinc-900/85 border-zinc-800',
+    divider: 'border-zinc-800',
+    tableHead: 'bg-zinc-950 border-zinc-800/90 text-zinc-400',
+    titleText: 'text-white',
+    countText: 'text-amber-400',
+  },
+  red: {
+    label: '红色',
+    swatch: 'bg-red-500',
+    card: 'bg-red-950/35 border-red-500/45',
+    divider: 'border-red-500/30',
+    tableHead: 'bg-red-950/60 border-red-500/30 text-red-200',
+    titleText: 'text-red-400',
+    countText: 'text-red-400',
+  },
+  cyan: {
+    label: '青色',
+    swatch: 'bg-cyan-400',
+    card: 'bg-cyan-950/35 border-cyan-500/45',
+    divider: 'border-cyan-500/30',
+    tableHead: 'bg-cyan-950/60 border-cyan-500/30 text-cyan-200',
+    titleText: 'text-cyan-400',
+    countText: 'text-cyan-400',
+  },
+  amber: {
+    label: '金橙',
+    swatch: 'bg-amber-400',
+    card: 'bg-amber-950/30 border-amber-500/45',
+    divider: 'border-amber-500/30',
+    tableHead: 'bg-amber-950/55 border-amber-500/30 text-amber-200',
+    titleText: 'text-amber-400',
+    countText: 'text-amber-400',
+  },
+  emerald: {
+    label: '绿色',
+    swatch: 'bg-emerald-400',
+    card: 'bg-emerald-950/35 border-emerald-500/45',
+    divider: 'border-emerald-500/30',
+    tableHead: 'bg-emerald-950/60 border-emerald-500/30 text-emerald-200',
+    titleText: 'text-emerald-400',
+    countText: 'text-emerald-400',
+  },
+  purple: {
+    label: '紫色',
+    swatch: 'bg-purple-400',
+    card: 'bg-purple-950/35 border-purple-500/45',
+    divider: 'border-purple-500/30',
+    tableHead: 'bg-purple-950/60 border-purple-500/30 text-purple-200',
+    titleText: 'text-purple-400',
+    countText: 'text-purple-400',
+  },
+  blue: {
+    label: '蓝色',
+    swatch: 'bg-blue-400',
+    card: 'bg-blue-950/35 border-blue-500/45',
+    divider: 'border-blue-500/30',
+    tableHead: 'bg-blue-950/60 border-blue-500/30 text-blue-200',
+    titleText: 'text-blue-400',
+    countText: 'text-blue-400',
+  },
 };
+
+const COLOR_ORDER: FormulaCardColor[] = [
+  'default',
+  'red',
+  'cyan',
+  'amber',
+  'emerald',
+  'purple',
+  'blue',
+];
+
+function isCreatedToday(createdAt: unknown, startOfTodayMs: number, endOfTodayMs: number): boolean {
+  if (createdAt === undefined || createdAt === null) return false;
+  let ms = NaN;
+  if (typeof createdAt === 'number') {
+    ms = createdAt;
+  } else if (typeof createdAt === 'string') {
+    const parsed = Date.parse(createdAt);
+    ms = Number.isNaN(parsed) ? Number(createdAt) : parsed;
+  } else if (typeof createdAt === 'object') {
+    const obj = createdAt as { toMillis?: () => number; seconds?: number };
+    if (typeof obj.toMillis === 'function') ms = obj.toMillis();
+    else if (typeof obj.seconds === 'number') ms = obj.seconds * 1000;
+  }
+  return Number.isFinite(ms) && ms >= startOfTodayMs && ms <= endOfTodayMs;
+}
 
 function cloneNode<T>(obj: T): T {
   return JSON.parse(JSON.stringify(obj));
@@ -447,6 +547,7 @@ export default function FormulaBuilderTab({
   onSaveFormula,
   onDuplicateFormula,
   onDeleteFormula,
+  onReorderFormulas,
   onInspectClient,
 }: FormulaBuilderTabProps) {
   const now = new Date();
@@ -454,10 +555,98 @@ export default function FormulaBuilderTab({
   const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1);
   const [expandedFormulaId, setExpandedFormulaId] = useState<string | null>(null);
 
+  // 拖拽排序状态（兼容电脑鼠标与手机触控）
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState<number>(0);
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const dragStateRef = useRef<{ id: string; startY: number } | null>(null);
+
+  const handleDragHandlePointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    formulaId: string
+  ) => {
+    if (formulas.length < 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if unsupported
+    }
+    dragStateRef.current = { id: formulaId, startY: e.clientY };
+    setDraggedId(formulaId);
+    setDragOffsetY(0);
+  };
+
+  const handleDragHandlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const state = dragStateRef.current;
+    if (!state) return;
+
+    const currentIds = formulas.map(f => f.id);
+    const curIdx = currentIds.indexOf(state.id);
+    if (curIdx === -1) return;
+
+    const CARD_GAP_PX = 12; // gap-3
+    let nextStartY = state.startY;
+    let swapped = false;
+
+    if (curIdx > 0) {
+      const prevEl = cardRefs.current[currentIds[curIdx - 1]];
+      if (prevEl) {
+        const prevRect = prevEl.getBoundingClientRect();
+        if (e.clientY < prevRect.top + prevRect.height * 0.55) {
+          const nextIds = [...currentIds];
+          [nextIds[curIdx - 1], nextIds[curIdx]] = [nextIds[curIdx], nextIds[curIdx - 1]];
+          onReorderFormulas(nextIds);
+          nextStartY -= prevRect.height + CARD_GAP_PX;
+          swapped = true;
+        }
+      }
+    }
+
+    if (!swapped && curIdx < currentIds.length - 1) {
+      const nextEl = cardRefs.current[currentIds[curIdx + 1]];
+      if (nextEl) {
+        const nextRect = nextEl.getBoundingClientRect();
+        if (e.clientY > nextRect.top + nextRect.height * 0.45) {
+          const nextIds = [...currentIds];
+          [nextIds[curIdx + 1], nextIds[curIdx]] = [nextIds[curIdx], nextIds[curIdx + 1]];
+          onReorderFormulas(nextIds);
+          nextStartY += nextRect.height + CARD_GAP_PX;
+        }
+      }
+    }
+
+    state.startY = nextStartY;
+    setDragOffsetY(e.clientY - nextStartY);
+
+    // 接近屏幕顶部/底部时轻微跟随滚动
+    if (e.clientY < 96) {
+      window.scrollBy(0, -10);
+    } else if (e.clientY > window.innerHeight - 72) {
+      window.scrollBy(0, 10);
+    }
+  };
+
+  const handleDragHandlePointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!dragStateRef.current) return;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+    dragStateRef.current = null;
+    setDraggedId(null);
+    setDragOffsetY(0);
+  };
+
   // 新建/编辑状态
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [formName, setFormName] = useState('');
+  const [formColor, setFormColor] = useState<FormulaCardColor>('default');
   const [formYearMode, setFormYearMode] = useState<YearMode>('dynamic');
   const [formFixedYear, setFormFixedYear] = useState<number>(now.getFullYear());
   const [formFixedMonth, setFormFixedMonth] = useState<number>(now.getMonth() + 1);
@@ -471,9 +660,17 @@ export default function FormulaBuilderTab({
 
   const clientMap = useMemo(() => new Map(savedClients.map(c => [c.id, c])), [savedClients]);
 
-  // 实时计算每条方程式在当前年月下的「符合」人物名单与核心命理字段
-  const evaluatedFormulas = useMemo(() => {
-    const items = formulas.map(formula => {
+  const todayAddedCount = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+    return savedClients.filter(c => isCreatedToday(c.createdAt, start.getTime(), end.getTime())).length;
+  }, [savedClients]);
+
+  // 实时计算每条方程式在当前年月下的「符合」人物名单：仅保留八字流年/流月十神与数字学流年/流月
+  const evaluatedItems = useMemo(() => {
+    return formulas.map(formula => {
       const { year: effY, month: effM } = resolveEffectiveYearMonth(
         formula,
         selectedYear,
@@ -490,10 +687,9 @@ export default function FormulaBuilderTab({
       const matchedRows: Array<{
         client: SavedClient;
         liunianShiShen: string;
-        dayunShiShen: string;
+        liuyueShiShen: string;
         numFlowYear: string;
-        thaiHouseName: string;
-        thaiHouseNature: string;
+        numFlowMonth: string;
       }> = [];
       let unknownCount = 0;
 
@@ -505,10 +701,9 @@ export default function FormulaBuilderTab({
           matchedRows.push({
             client,
             liunianShiShen: typeof f['bazi.liunian.shiShen'] === 'string' ? f['bazi.liunian.shiShen'] : '—',
-            dayunShiShen: typeof f['bazi.dayun.shiShen'] === 'string' ? f['bazi.dayun.shiShen'] : '—',
+            liuyueShiShen: typeof f['bazi.liuyue.shiShen'] === 'string' ? f['bazi.liuyue.shiShen'] : '—',
             numFlowYear: typeof f['num.flowYear'] === 'number' ? String(f['num.flowYear']) : '—',
-            thaiHouseName: typeof f['houses.symbolName'] === 'string' ? f['houses.symbolName'] : '—',
-            thaiHouseNature: typeof f['houses.nature'] === 'string' ? f['houses.nature'] : '',
+            numFlowMonth: typeof f['num.flowMonth'] === 'number' ? String(f['num.flowMonth']) : '—',
           });
         } else if (res.result === 'UNKNOWN') {
           unknownCount += 1;
@@ -525,9 +720,6 @@ export default function FormulaBuilderTab({
         unknownCount,
       };
     });
-
-    const maxMatched = Math.max(1, ...items.map(i => i.matchedRows.length));
-    return { items, maxMatched };
   }, [formulas, savedClients, selectedYear, selectedMonth]);
 
   const filteredClientsForScope = useMemo(() => {
@@ -544,6 +736,7 @@ export default function FormulaBuilderTab({
   const openCreateEditor = () => {
     setEditingId(null);
     setFormName('');
+    setFormColor('default');
     setFormYearMode('dynamic');
     setFormFixedYear(selectedYear);
     setFormFixedMonth(selectedMonth);
@@ -558,6 +751,7 @@ export default function FormulaBuilderTab({
   const openEditEditor = (formula: DestinyFormula) => {
     setEditingId(formula.id);
     setFormName(formula.name);
+    setFormColor(formula.color || 'default');
     setFormYearMode(formula.yearMode);
     setFormFixedYear(formula.fixedYear || selectedYear);
     setFormFixedMonth(formula.fixedMonth || selectedMonth);
@@ -596,6 +790,7 @@ export default function FormulaBuilderTab({
       ? {
           ...existing,
           name: formName.trim(),
+          color: formColor,
           yearMode: formYearMode,
           fixedYear: formYearMode === 'fixed' ? formFixedYear : undefined,
           fixedMonth: formYearMode === 'fixed' ? formFixedMonth : undefined,
@@ -608,6 +803,7 @@ export default function FormulaBuilderTab({
           id: nextId,
           name: formName.trim(),
           description: '',
+          color: formColor,
           yearMode: formYearMode,
           fixedYear: formYearMode === 'fixed' ? formFixedYear : undefined,
           fixedMonth: formYearMode === 'fixed' ? formFixedMonth : undefined,
@@ -626,7 +822,35 @@ export default function FormulaBuilderTab({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3.5">
+      {/* 顶部左右双栏统计展示：左边命盘总数，右边今日新增命盘 */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-2 shadow-sm">
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-zinc-400">命盘总数</div>
+            <div className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-white leading-tight mt-0.5">
+              {savedClients.length}
+              <span className="text-xs font-bold text-zinc-400 ml-1">人</span>
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+            <Database className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-2 shadow-sm">
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-zinc-400">今日新增</div>
+            <div className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-amber-400 leading-tight mt-0.5">
+              +{todayAddedCount}
+              <span className="text-xs font-bold text-amber-300/80 ml-1">人</span>
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+            <UserPlus className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
       {/* 顶部年月控制 + 新建 */}
       <div className="flex items-center justify-between gap-2 bg-zinc-900/75 border border-zinc-800 rounded-xl px-3 py-2.5">
         <div className="flex items-center gap-1.5 min-w-0">
@@ -724,7 +948,9 @@ export default function FormulaBuilderTab({
               value={formName}
               onChange={e => setFormName(e.target.value)}
               placeholder="输入名称，例如：吉运爆发 *"
-              className="sm:col-span-6 px-3.5 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white focus:outline-none focus:border-amber-400"
+              className={`sm:col-span-6 px-3.5 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold focus:outline-none focus:border-amber-400 ${
+                (CARD_COLOR_THEMES[formColor] || CARD_COLOR_THEMES.default).titleText
+              }`}
             />
             <div className="sm:col-span-6 flex flex-wrap items-center gap-2">
               <div className="inline-flex bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
@@ -775,6 +1001,30 @@ export default function FormulaBuilderTab({
                 </>
               )}
             </div>
+          </div>
+
+          {/* 分类配色选择 */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-bold text-zinc-400 mr-1">分类颜色</span>
+            {COLOR_ORDER.map(colorKey => {
+              const meta = CARD_COLOR_THEMES[colorKey];
+              const active = formColor === colorKey;
+              return (
+                <button
+                  key={colorKey}
+                  type="button"
+                  onClick={() => setFormColor(colorKey)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                    active
+                      ? 'bg-zinc-800 border-amber-400 text-white shadow-sm'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <span className={`w-2.5 h-2.5 rounded-full ${meta.swatch} shrink-0`} />
+                  <span>{meta.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* 筛选范围：支持先手动勾选指定档案后再套用方程式 */}
@@ -876,7 +1126,7 @@ export default function FormulaBuilderTab({
           {/* 条件组合器 */}
           <ConditionGroupEditor group={formRootGroup} depth={0} onChange={setFormRootGroup} />
 
-          <div className="px-3 py-2 bg-zinc-950/70 border border-zinc-800/70 rounded-lg text-xs text-zinc-300 truncate">
+          <div className="px-3 py-2 bg-zinc-950/70 border border-zinc-800/70 rounded-lg text-xs text-zinc-300 leading-relaxed break-words">
             {formatFormulaSummaryZh(formRootGroup)}
           </div>
 
@@ -899,62 +1149,8 @@ export default function FormulaBuilderTab({
         </div>
       )}
 
-      {/* 一眼可见的分类人数分布图表（深黑炭灰底 + 金橙强调条） */}
-      {evaluatedFormulas.items.length > 0 && (
-        <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-black text-zinc-100">
-              {selectedYear}年{selectedMonth}月 符合分布
-            </span>
-            <span className="text-xs font-mono text-zinc-400 tabular-nums">
-              共 {evaluatedFormulas.items.length} 组
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-2.5">
-            {evaluatedFormulas.items.map(({ formula, matchedRows }) => {
-              const count = matchedRows.length;
-              const pct = Math.round((count / evaluatedFormulas.maxMatched) * 100);
-              const isSelected = expandedFormulaId === formula.id;
-
-              return (
-                <button
-                  key={formula.id}
-                  type="button"
-                  onClick={() => setExpandedFormulaId(isSelected ? null : formula.id)}
-                  className="w-full grid grid-cols-12 items-center gap-2.5 text-left group cursor-pointer"
-                >
-                  <div className="col-span-4 sm:col-span-4 min-w-0">
-                    <FitText
-                      maxPx={15}
-                      minPx={11}
-                      className={`font-black ${
-                        isSelected ? 'text-amber-400' : 'text-zinc-100 group-hover:text-amber-300'
-                      }`}
-                    >
-                      {formula.name}
-                    </FitText>
-                  </div>
-
-                  <div className="col-span-6 sm:col-span-6 h-3 bg-zinc-950 rounded-full overflow-hidden border border-zinc-800">
-                    <div
-                      className="h-full rounded-full bg-gold-gradient transition-all duration-300"
-                      style={{ width: `${count > 0 ? Math.max(8, pct) : 0}%` }}
-                    />
-                  </div>
-
-                  <div className="col-span-2 text-right font-mono tabular-nums text-sm font-black text-amber-400 whitespace-nowrap">
-                    {count} 人
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* 方程式卡片列表：深黑炭灰底 + 金橙点缀 + 默认折叠 */}
-      {evaluatedFormulas.items.length === 0 ? (
+      {/* 方程式卡片列表（已移除符合分布图表；支持自定义栏位配色；默认全部收起） */}
+      {evaluatedItems.length === 0 ? (
         <div className="bg-zinc-900/60 border border-dashed border-zinc-800 rounded-2xl p-10 text-center flex flex-col items-center gap-3">
           <div className="text-base font-bold text-zinc-200">暂无方程式</div>
           <button
@@ -967,7 +1163,7 @@ export default function FormulaBuilderTab({
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          {evaluatedFormulas.items.map(
+          {evaluatedItems.map(
             (
               {
                 formula,
@@ -982,50 +1178,85 @@ export default function FormulaBuilderTab({
             ) => {
               const isExpanded = expandedFormulaId === formula.id;
               const isDeleting = confirmDeleteId === formula.id;
+              const isDragging = draggedId === formula.id;
+              const theme = CARD_COLOR_THEMES[formula.color || 'default'] || CARD_COLOR_THEMES.default;
 
               return (
                 <div
                   key={formula.id}
-                  className="bg-zinc-900/85 border border-zinc-800 rounded-2xl overflow-hidden"
+                  ref={el => {
+                    cardRefs.current[formula.id] = el;
+                  }}
+                  style={
+                    isDragging
+                      ? { transform: `translateY(${dragOffsetY}px)` }
+                      : undefined
+                  }
+                  className={`${theme.card} border rounded-2xl overflow-hidden ${
+                    isDragging
+                      ? 'relative z-20 shadow-2xl ring-1 ring-amber-400/50 opacity-95'
+                      : 'transition-transform duration-150'
+                  }`}
                 >
-                  {/* 卡片头部：深灰沉稳底 + 显眼大标题 + 金橙人数 */}
-                  <div className="px-3.5 sm:px-4 py-3.5 flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2">
+                  {/* 卡片头部 */}
+                  <div className="px-3 sm:px-4 py-3.5 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+                      {formulas.length > 1 && (
+                        <button
+                          type="button"
+                          onPointerDown={e => handleDragHandlePointerDown(e, formula.id)}
+                          onPointerMove={handleDragHandlePointerMove}
+                          onPointerUp={handleDragHandlePointerEnd}
+                          onPointerCancel={handleDragHandlePointerEnd}
+                          className="p-1 -ml-1 text-zinc-500 hover:text-zinc-200 touch-none cursor-grab active:cursor-grabbing shrink-0 select-none"
+                          title="按住上下拖动调整排序"
+                          aria-label="拖动排序"
+                        >
+                          <GripVertical className="w-4 h-4" />
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => setExpandedFormulaId(isExpanded ? null : formula.id)}
-                        className="flex-1 flex items-center gap-2 min-w-0 text-left cursor-pointer"
+                        className="flex-1 flex items-center gap-1.5 min-w-0 text-left cursor-pointer"
                       >
-                        <span className="text-xs font-mono font-bold tabular-nums text-zinc-500 shrink-0">
+                        <span className="text-xs font-mono font-bold tabular-nums text-zinc-400 shrink-0">
                           {formulaIdx + 1}.
                         </span>
                         <FitText
-                          maxPx={18}
-                          minPx={13}
-                          className="font-black text-white tracking-tight"
+                          maxPx={17}
+                          minPx={12}
+                          className={`font-black tracking-tight ${theme.titleText}`}
                         >
                           {formula.name}
                         </FitText>
-                        <span className="text-base font-black font-mono tabular-nums text-amber-400 whitespace-nowrap shrink-0">
-                          {matchedRows.length} 人
-                        </span>
                       </button>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        className="px-1.5 py-0.5 rounded-md bg-zinc-950/60 border border-zinc-800/80 text-[10px] sm:text-[11px] font-mono font-medium tabular-nums text-zinc-400 whitespace-nowrap shrink-0 cursor-default pointer-events-none select-none"
+                      >
+                        {matchedRows.length} 人
+                      </button>
+
+                      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => openEditEditor(formula)}
-                          className="px-2.5 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-bold cursor-pointer whitespace-nowrap"
+                          className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg bg-zinc-950/90 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-bold cursor-pointer whitespace-nowrap"
                         >
                           编辑
                         </button>
                         <button
                           type="button"
                           onClick={() => onDuplicateFormula(formula)}
-                          className="p-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 cursor-pointer"
+                          className="p-1 sm:p-1.5 rounded-lg bg-zinc-950/90 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 cursor-pointer"
                           title="复制"
                         >
-                          <Copy className="w-4 h-4" />
+                          <Copy className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                         </button>
                         {isDeleting ? (
                           <div className="flex items-center gap-1">
@@ -1035,14 +1266,14 @@ export default function FormulaBuilderTab({
                                 onDeleteFormula(formula.id);
                                 setConfirmDeleteId(null);
                               }}
-                              className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                              className="px-2 py-1 rounded-lg bg-rose-600 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
                             >
                               删
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 text-xs cursor-pointer whitespace-nowrap"
+                              className="px-2 py-1 rounded-lg bg-zinc-800 text-zinc-300 text-xs cursor-pointer whitespace-nowrap"
                             >
                               取消
                             </button>
@@ -1051,16 +1282,16 @@ export default function FormulaBuilderTab({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(formula.id)}
-                            className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-500 hover:text-rose-400 cursor-pointer"
+                            className="p-1 sm:p-1.5 rounded-lg bg-zinc-950/90 border border-zinc-800 text-zinc-500 hover:text-rose-400 cursor-pointer"
                             title="删除"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => setExpandedFormulaId(isExpanded ? null : formula.id)}
-                          className="p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+                          className="p-1 sm:p-1.5 text-zinc-400 hover:text-white cursor-pointer"
                         >
                           {isExpanded ? (
                             <ChevronUp className="w-4 h-4" />
@@ -1071,12 +1302,12 @@ export default function FormulaBuilderTab({
                       </div>
                     </div>
 
-                    {/* 次要元数据与规则一行清晰展示 */}
-                    <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
-                      <FitText maxPx={12} minPx={10} className="text-zinc-400 flex-1">
+                    {/* 规则摘要（最多两行清晰展示） */}
+                    <div className="flex items-start justify-between gap-2 text-xs text-zinc-400">
+                      <span className="text-[11px] leading-snug text-zinc-400 flex-1 min-w-0 line-clamp-2 break-words">
                         {formatFormulaSummaryZh(formula.rootGroup)}
-                      </FitText>
-                      <span className="font-mono tabular-nums text-[11px] text-zinc-500 whitespace-nowrap shrink-0">
+                      </span>
+                      <span className="font-mono tabular-nums text-[11px] text-zinc-500 whitespace-nowrap shrink-0 pt-0.5">
                         {hasCustomScope ? `指定${scopeCount}人` : '全档案'} ·{' '}
                         {formula.yearMode === 'fixed'
                           ? `${effectiveYear}/${effectiveMonth}`
@@ -1085,9 +1316,9 @@ export default function FormulaBuilderTab({
                     </div>
                   </div>
 
-                  {/* 展开：沉稳深灰列头 + 带排序号码的防挤压列表 */}
+                  {/* 展开：仅显示八字流年/流月十神 与 数字学流年/流月 */}
                   {isExpanded && (
-                    <div className="border-t border-zinc-800 bg-zinc-950/75">
+                    <div className={`border-t ${theme.divider} bg-zinc-950/80`}>
                       {matchedRows.length === 0 ? (
                         <div className="py-6 text-center text-sm text-zinc-500">
                           {effectiveYear}年{effectiveMonth}月暂无符合人物
@@ -1099,14 +1330,15 @@ export default function FormulaBuilderTab({
                         </div>
                       ) : (
                         <>
-                          {/* 精确列宽布局，避免手机端任何文字重叠或挤成一团 */}
-                          <div className="grid grid-cols-[20px_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.85fr)_22px_minmax(0,1.05fr)_44px] sm:grid-cols-[28px_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_30px_minmax(0,1.1fr)_68px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-4 py-2 bg-zinc-950 border-b border-zinc-800/90 text-[11px] sm:text-xs font-bold text-zinc-400 items-center">
+                          <div
+                            className={`grid grid-cols-[20px_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.85fr)_32px_32px_44px] sm:grid-cols-[28px_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_44px_44px_68px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-4 py-2 border-b text-[11px] sm:text-xs font-bold items-center ${theme.tableHead}`}
+                          >
                             <div className="text-center">#</div>
                             <div className="min-w-0 truncate">姓名</div>
-                            <div className="min-w-0 truncate">流年</div>
-                            <div className="min-w-0 truncate">大运</div>
-                            <div className="text-center">数</div>
-                            <div className="min-w-0 truncate">命宫</div>
+                            <div className="min-w-0 truncate">年十神</div>
+                            <div className="min-w-0 truncate">月十神</div>
+                            <div className="text-center">流年</div>
+                            <div className="text-center">流月</div>
                             <div className="text-center">命盘</div>
                           </div>
 
@@ -1114,7 +1346,7 @@ export default function FormulaBuilderTab({
                             {matchedRows.map((row, rowIdx) => (
                               <div
                                 key={row.client.id}
-                                className="grid grid-cols-[20px_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.85fr)_22px_minmax(0,1.05fr)_44px] sm:grid-cols-[28px_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_30px_minmax(0,1.1fr)_68px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-4 py-2.5 items-center hover:bg-zinc-900/60 transition-colors"
+                                className="grid grid-cols-[20px_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.85fr)_32px_32px_44px] sm:grid-cols-[28px_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_44px_44px_68px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-4 py-2.5 items-center hover:bg-zinc-900/60 transition-colors"
                               >
                                 <div className="text-center font-mono tabular-nums text-[11px] sm:text-xs font-bold text-zinc-500">
                                   {rowIdx + 1}
@@ -1131,22 +1363,14 @@ export default function FormulaBuilderTab({
                                 </div>
                                 <div className="min-w-0 overflow-hidden">
                                   <FitText maxPx={13} minPx={9} className="text-zinc-300">
-                                    {row.dayunShiShen}
+                                    {row.liuyueShiShen}
                                   </FitText>
                                 </div>
-                                <div className="text-center font-mono tabular-nums text-xs sm:text-sm font-black text-amber-400">
+                                <div className={`text-center font-mono tabular-nums text-xs sm:text-sm font-black ${theme.countText}`}>
                                   {row.numFlowYear}
                                 </div>
-                                <div className="min-w-0 overflow-hidden">
-                                  <FitText
-                                    maxPx={13}
-                                    minPx={9}
-                                    className={`font-semibold ${
-                                      HOUSE_NATURE_COLOR[row.thaiHouseNature] || 'text-zinc-300'
-                                    }`}
-                                  >
-                                    {row.thaiHouseName}
-                                  </FitText>
+                                <div className="text-center font-mono tabular-nums text-xs sm:text-sm font-bold text-zinc-200">
+                                  {row.numFlowMonth}
                                 </div>
                                 <div className="flex justify-center">
                                   {onInspectClient && (

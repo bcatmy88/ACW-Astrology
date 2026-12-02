@@ -131,6 +131,7 @@ export default function FormulaEngineView({
       id: `formula_${now}_${Math.random().toString(36).slice(2, 7)}`,
       name: `${source.name}副本`,
       description: source.description,
+      color: source.color,
       yearMode: source.yearMode,
       fixedYear: source.fixedYear,
       fixedMonth: source.fixedMonth,
@@ -146,6 +147,24 @@ export default function FormulaEngineView({
 
   const handleDeleteFormula = useCallback((formulaId: string) => {
     setFormulas(prev => prev.filter(f => f.id !== formulaId));
+  }, []);
+
+  const handleReorderFormulas = useCallback((orderedIds: string[]) => {
+    setFormulas(prev => {
+      const map = new Map<string, DestinyFormula>(prev.map(f => [f.id, f]));
+      const reordered: DestinyFormula[] = [];
+      for (const id of orderedIds) {
+        const item = map.get(id);
+        if (item) {
+          reordered.push(item);
+          map.delete(id);
+        }
+      }
+      for (const leftover of map.values()) {
+        reordered.push(leftover);
+      }
+      return reordered;
+    });
   }, []);
 
   return (
@@ -179,6 +198,7 @@ export default function FormulaEngineView({
         onSaveFormula={handleSaveFormula}
         onDuplicateFormula={handleDuplicateFormula}
         onDeleteFormula={handleDeleteFormula}
+        onReorderFormulas={handleReorderFormulas}
         onInspectClient={onInspectClient}
       />
     </div>

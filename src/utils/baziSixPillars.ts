@@ -81,23 +81,29 @@ const SHI_LING_LIST = ['甲辰', '乙亥', '丙辰', '丁酉', '戊午', '庚戌
 const KUI_GANG_LIST = ['戊戌', '庚辰', '庚戌', '壬辰'];
 
 /**
- * 判断两个地支是否相刑
+ * 判断两个地支是否两两相刑（不含单见寅申、丑未，避免与六冲重复误判）
  */
-function checkZhiXing(z1: string, z2: string): string | null {
+function checkZhiXingPair(
+  z1: string,
+  z2: string,
+  options?: { skipYinSiShen?: boolean; skipChouXuWei?: boolean }
+): string | null {
   if (z1 === z2 && ZHI_ZI_XING.includes(z1)) {
     return `${z1}${z2}可自刑`;
   }
   if ((z1 === '子' && z2 === '卯') || (z1 === '卯' && z2 === '子')) {
     return '子卯相刑';
   }
-  // 恃势之刑 (寅巳申)
-  if ((z1 === '寅' && z2 === '巳') || (z1 === '巳' && z2 === '寅')) return '寅巳相刑';
-  if ((z1 === '巳' && z2 === '申') || (z1 === '申' && z2 === '巳')) return '巳申相刑';
-  if ((z1 === '寅' && z2 === '申') || (z1 === '申' && z2 === '寅')) return '寅申相刑';
-  // 无恩之刑 (丑戌未)
-  if ((z1 === '丑' && z2 === '戌') || (z1 === '戌' && z2 === '丑')) return '丑戌相刑';
-  if ((z1 === '戌' && z2 === '未') || (z1 === '未' && z2 === '戌')) return '戌未相刑';
-  if ((z1 === '丑' && z2 === '未') || (z1 === '未' && z2 === '丑')) return '丑未相刑';
+  // 无恩之刑 (寅巳申)：仅寅巳、巳申可言两两相刑；寅申单见属六冲，不另判相刑
+  if (!options?.skipYinSiShen) {
+    if ((z1 === '寅' && z2 === '巳') || (z1 === '巳' && z2 === '寅')) return '寅巳相刑';
+    if ((z1 === '巳' && z2 === '申') || (z1 === '申' && z2 === '巳')) return '巳申相刑';
+  }
+  // 恃势之刑 (丑戌未)：仅丑戌、戌未可言两两相刑；丑未单见属六冲，不另判相刑
+  if (!options?.skipChouXuWei) {
+    if ((z1 === '丑' && z2 === '戌') || (z1 === '戌' && z2 === '丑')) return '丑戌相刑';
+    if ((z1 === '戌' && z2 === '未') || (z1 === '未' && z2 === '戌')) return '戌未相刑';
+  }
   return null;
 }
 
@@ -180,8 +186,9 @@ export function calculateSixPillarsTips(
 
   // 2. 地支关系检测
   const allZhis = sixPillars.map(p => p.zhi);
+  const natalZhis = [year.zhi, month.zhi, day.zhi, hour.zhi].filter(Boolean);
 
-  // 三合局 / 半合局检测
+  // 三合局 / 半合局 / 拱合检测
   for (const [z1, z2, z3, ju] of SAN_HE_GROUPS) {
     const has1 = allZhis.includes(z1);
     const has2 = allZhis.includes(z2);
@@ -229,6 +236,18 @@ export function calculateSixPillarsTips(
     }
   }
 
+  // 完整三刑检测（齐三字时合并提示，避免拆出多条重复相刑）
+  const hasYinSiShen = allZhis.includes('寅') && allZhis.includes('巳') && allZhis.includes('申');
+  if (hasYinSiShen) {
+    diZhiSeen.add('寅巳申三刑');
+    diZhiList.push('寅巳申三刑');
+  }
+  const hasChouXuWei = allZhis.includes('丑') && allZhis.includes('戌') && allZhis.includes('未');
+  if (hasChouXuWei) {
+    diZhiSeen.add('丑戌未三刑');
+    diZhiList.push('丑戌未三刑');
+  }
+
   // 地支两两检测 (六合, 六冲, 相刑, 相害)
   for (let i = 0; i < sixPillars.length; i++) {
     for (let j = i + 1; j < sixPillars.length; j++) {
@@ -258,7 +277,10 @@ export function calculateSixPillarsTips(
       }
 
       // 相刑
-      const xingItem = checkZhiXing(z1, z2);
+      const xingItem = checkZhiXingPair(z1, z2, {
+        skipYinSiShen: hasYinSiShen,
+        skipChouXuWei: hasChouXuWei,
+      });
       if (xingItem && !diZhiSeen.has(xingItem)) {
         diZhiSeen.add(xingItem);
         diZhiList.push(xingItem);
@@ -279,6 +301,7 @@ export function calculateSixPillarsTips(
       const p1 = sixPillars[i];
       const p2 = sixPillars[j];
       const pairName = `${p1.name}${p2.name}`;
+      const isSameGz = p1.ganZhi === p2.ganZhi;
 
       const isGanChong = GAN_CHONG_PAIRS.some(
         ([a, b]) => (p1.gan === a && p2.gan === b) || (p1.gan === b && p2.gan === a)
@@ -294,17 +317,19 @@ export function calculateSixPillarsTips(
       const isZhiHe = ZHI_HE_PAIRS.some(
         ([a, b]) => (p1.zhi === a && p2.zhi === b) || (p1.zhi === b && p2.zhi === a)
       );
-      const xingDesc = checkZhiXing(p1.zhi, p2.zhi);
+      const xingDesc = checkZhiXingPair(p1.zhi, p2.zhi);
       const isZhiXing = xingDesc !== null;
       const isZhiHai = checkZhiHai(p1.zhi, p2.zhi) !== null;
 
       let item = '';
-      if (isGanChong && isZhiChong) {
+      if (isSameGz) {
+        item = `${pairName}伏吟`;
+      } else if (isGanChong && isZhiChong) {
         item = `${pairName}天冲地冲`;
-      } else if (isGanChong && isZhiXing) {
-        item = `${pairName}天冲地刑`;
       } else if (isGanChong && isZhiHe) {
         item = `${pairName}天冲地合`;
+      } else if (isGanChong && isZhiXing) {
+        item = `${pairName}天冲地刑`;
       } else if (isGanChong && isZhiHai) {
         item = `${pairName}天冲地害`;
       } else if (isGanHe && isZhiHe) {
@@ -336,6 +361,13 @@ export function calculateSixPillarsTips(
       }
     };
 
+    const yueTriggersYinSiShen =
+      ['寅', '巳', '申'].includes(liuYue.zhi) &&
+      ['寅', '巳', '申'].filter(z => z !== liuYue.zhi).every(z => allZhis.includes(z));
+    const yueTriggersChouXuWei =
+      ['丑', '戌', '未'].includes(liuYue.zhi) &&
+      ['丑', '戌', '未'].filter(z => z !== liuYue.zhi).every(z => allZhis.includes(z));
+
     // 对比每个柱子
     sixPillars.forEach(p => {
       const isSameGz = lyGz === p.ganZhi;
@@ -343,7 +375,11 @@ export function calculateSixPillarsTips(
       const isGanHe = GAN_HE_PAIRS.some(([a, b]) => (liuYue.gan === a && p.gan === b) || (liuYue.gan === b && p.gan === a));
       const isZhiChong = ZHI_CHONG_PAIRS.some(([a, b]) => (liuYue.zhi === a && p.zhi === b) || (liuYue.zhi === b && p.zhi === a));
       const isZhiHe = ZHI_HE_PAIRS.some(([a, b]) => (liuYue.zhi === a && p.zhi === b) || (liuYue.zhi === b && p.zhi === a));
-      const isZhiXing = checkZhiXing(liuYue.zhi, p.zhi) !== null;
+      const isZhiXing =
+        checkZhiXingPair(liuYue.zhi, p.zhi, {
+          skipYinSiShen: yueTriggersYinSiShen,
+          skipChouXuWei: yueTriggersChouXuWei,
+        }) !== null;
       const isZhiHai = checkZhiHai(liuYue.zhi, p.zhi) !== null;
 
       // 整柱感应
@@ -382,7 +418,7 @@ export function calculateSixPillarsTips(
       }
     });
 
-    // 半合/三合局检测
+    // 半合 / 拱合 / 三合局检测
     for (const [z1, z2, z3, ju] of SAN_HE_GROUPS) {
       if (liuYue.zhi === z1 || liuYue.zhi === z2 || liuYue.zhi === z3) {
         const others = [z1, z2, z3].filter(z => z !== liuYue.zhi);
@@ -390,9 +426,19 @@ export function calculateSixPillarsTips(
         if (matchOther.length === 2) {
           addYueItem(`「${lyGz}」合化${ju}(引动三合)`);
         } else if (matchOther.length === 1) {
-          addYueItem(`「${lyGz}」与原局${matchOther[0]}半合${ju}`);
+          const isHalfHe = liuYue.zhi === z2 || matchOther[0] === z2;
+          const scopeLabel = natalZhis.includes(matchOther[0]) ? '原局' : '运岁';
+          addYueItem(`「${lyGz}」与${scopeLabel}${matchOther[0]}${isHalfHe ? '半合' : '拱合'}${ju}`);
         }
       }
+    }
+
+    // 流月引动三刑检测
+    if (yueTriggersYinSiShen) {
+      addYueItem(`「${lyGz}」引动寅巳申三刑(相刑)`);
+    }
+    if (yueTriggersChouXuWei) {
+      addYueItem(`「${lyGz}」引动丑戌未三刑(相刑)`);
     }
 
     if (liuYueList.length === 0) {

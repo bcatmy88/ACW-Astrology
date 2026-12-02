@@ -106,6 +106,8 @@ export function extractClientDestinySnapshot(
   const safeYear = Number.isFinite(targetYear) ? Math.floor(targetYear) : new Date().getFullYear();
   const safeMonth = Number.isFinite(targetMonth) ? Math.min(12, Math.max(1, Math.floor(targetMonth))) : (new Date().getMonth() + 1);
 
+  const nowForCache = new Date();
+  const todayCacheStr = `${nowForCache.getFullYear()}-${nowForCache.getMonth() + 1}-${nowForCache.getDate()}`;
   const cacheKey = [
     client.id,
     client.birthDate || '',
@@ -116,6 +118,7 @@ export function extractClientDestinySnapshot(
     client.longitude ?? '',
     safeYear,
     safeMonth,
+    todayCacheStr,
   ].join('|');
 
   const cached = snapshotCache.get(cacheKey);
@@ -125,7 +128,7 @@ export function extractClientDestinySnapshot(
   const missingReasonsByKey: Record<string, string> = {};
 
   const hasBirthDate = Boolean(client.birthDate && /^\d{4}-\d{1,2}-\d{1,2}$/.test(client.birthDate.trim()));
-  const hasBirthTime = Boolean(!client.hasUnknownTime && client.birthTime && /^\d{1,2}:\d{1,2}$/.test(client.birthTime.trim()));
+  const hasBirthTime = Boolean(!client.hasUnknownTime && client.birthTime && /^\d{1,2}:\d{1,2}/.test(client.birthTime.trim()));
   const hasGender = client.gender === 'male' || client.gender === 'female';
   const hasLocation = typeof client.latitude === 'number' && !Number.isNaN(client.latitude) && typeof client.longitude === 'number' && !Number.isNaN(client.longitude);
 
@@ -352,11 +355,28 @@ export function extractClientDestinySnapshot(
     if (sixTips.diZhi.some(item => /可合[木火土金水]$/.test(item)) && !enrichedDiZhi.includes('六合')) {
       enrichedDiZhi.push('六合');
     }
+    if (sixTips.diZhi.some(item => item.includes('三刑')) && !enrichedDiZhi.includes('相刑')) {
+      enrichedDiZhi.push('相刑');
+    }
+
+    const enrichedLiuYue = [...sixTips.liuYue];
+    const addLiuYueTag = (tag: string) => {
+      if (!enrichedLiuYue.includes(tag)) enrichedLiuYue.push(tag);
+    };
+    sixTips.liuYue.forEach(item => {
+      if (item.includes('冲年支')) addLiuYueTag('冲年支');
+      if (item.includes('冲时支')) addLiuYueTag('冲时支');
+      if (item.includes('冲运支')) addLiuYueTag('冲运支');
+      if (item.includes('冲岁支')) addLiuYueTag('冲岁支');
+      if (/天干.+冲/.test(item)) addLiuYueTag('天干冲');
+      if (/天干.+合/.test(item)) addLiuYueTag('天干合');
+      if (/地支.+合/.test(item)) addLiuYueTag('地支合');
+    });
 
     fields['bazi.sixPillars.tianGan'] = sixTips.tianGan;
     fields['bazi.sixPillars.diZhi'] = enrichedDiZhi;
     fields['bazi.sixPillars.zhengZhu'] = sixTips.zhengZhu;
-    fields['bazi.sixPillars.liuYue'] = sixTips.liuYue;
+    fields['bazi.sixPillars.liuYue'] = enrichedLiuYue;
     fields['bazi.sixPillars.more'] = sixTips.more;
   } catch (err) {
     console.error('Bazi extraction error:', err);
@@ -386,10 +406,10 @@ export function extractClientDestinySnapshot(
       if (!k) return;
       fields[`astro.${k}.sign`] = p.sign.name;
 
-      if (hasBirthTime && hasLocation) {
+      if (hasBirthTime) {
         fields[`astro.${k}.house`] = p.house;
       } else {
-        markMissing(`astro.${k}.house`, !hasBirthTime ? '出生时辰未知，无法计算占星宫位' : '缺少出生地经纬度');
+        markMissing(`astro.${k}.house`, '出生时辰未知，无法计算占星宫位');
       }
 
       if (p.isRetrograde) retrogradeNames.push(p.name);
@@ -401,7 +421,7 @@ export function extractClientDestinySnapshot(
       else waterCount++;
     });
 
-    if (hasBirthTime && hasLocation) {
+    if (hasBirthTime) {
       fields['astro.asc.sign'] = natal.ascSign.name;
       fields['astro.mc.sign'] = natal.mcSign.name;
       const occupiedHouses = new Set(natal.planets.map(p => p.house).filter(Boolean));
@@ -411,7 +431,7 @@ export function extractClientDestinySnapshot(
       }
       fields['astro.emptyHouses'] = emptyHouses;
     } else {
-      const reason = !hasBirthTime ? '出生时辰未知，无法计算上升/中天与空宫' : '缺少出生地经纬度';
+      const reason = '出生时辰未知，无法计算上升/中天与空宫';
       markMissing('astro.asc.sign', reason);
       markMissing('astro.mc.sign', reason);
       markMissing('astro.emptyHouses', reason);
@@ -444,14 +464,14 @@ export function extractClientDestinySnapshot(
     if (tJup) fields['astro.transit.jupiter.sign'] = tJup.signName;
     if (tSat) fields['astro.transit.saturn.sign'] = tSat.signName;
 
-    if (hasBirthTime && hasLocation) {
+    if (hasBirthTime) {
       if (tJup) fields['astro.transit.jupiter.house'] = tJup.natalHouse;
       if (tSat) fields['astro.transit.saturn.house'] = tSat.natalHouse;
       if (tUra) fields['astro.transit.uranus.house'] = tUra.natalHouse;
       if (tMar) fields['astro.transit.mars.house'] = tMar.natalHouse;
       if (tSun) fields['astro.transit.sun.house'] = tSun.natalHouse;
     } else {
-      const reason = !hasBirthTime ? '出生时辰未知，无法计算行运过境本命宫位' : '缺少出生地经纬度';
+      const reason = '出生时辰未知，无法计算行运过境本命宫位';
       markMissing('astro.transit.jupiter.house', reason);
       markMissing('astro.transit.saturn.house', reason);
       markMissing('astro.transit.uranus.house', reason);
@@ -461,7 +481,7 @@ export function extractClientDestinySnapshot(
 
     const natalPoints = [
       ...natal.planets.map(p => ({ id: p.id, name: p.name, symbol: p.symbol, longitude: p.longitude })),
-      ...(hasBirthTime && hasLocation
+      ...(hasBirthTime
         ? [
             { id: 'ASC', name: '上升', symbol: 'ASC', longitude: natal.asc },
             { id: 'MC', name: '中天', symbol: 'MC', longitude: natal.mc },
@@ -544,10 +564,18 @@ export function extractClientDestinySnapshot(
   }
 
   // =========================================================
-  // 4. 十二命宫体系 (完全复用 App.tsx 的泰式命宫巡环公式)
+  // 4. 十二命宫体系 (过了当年阳历生日才进入新岁数宫位)
   // =========================================================
   try {
-    const targetAge = Math.max(0, safeYear - y);
+    const today = new Date();
+    const isCurrentMonth =
+      safeYear === today.getFullYear() && safeMonth === today.getMonth() + 1;
+    const refDay = isCurrentMonth ? today.getDate() : 15;
+    let targetAge = safeYear - y;
+    if (safeMonth < m || (safeMonth === m && refDay < d)) {
+      targetAge -= 1;
+    }
+    targetAge = Math.max(0, targetAge);
     fields['houses.age'] = targetAge;
 
     if (hasGender) {

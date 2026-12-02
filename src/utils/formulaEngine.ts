@@ -221,7 +221,13 @@ function evaluateNode(
   if (node.type === 'condition') {
     return evaluateLeafCondition(node, snapshot, traces, missingReasons);
   }
-  const childResults = node.children.map(child =>
+  const activeChildren = node.children.filter(
+    c => c.type === 'condition' || (c.children && c.children.length > 0)
+  );
+  if (activeChildren.length === 0) {
+    return 'TRUE';
+  }
+  const childResults = activeChildren.map(child =>
     evaluateNode(child, snapshot, traces, missingReasons)
   );
   const groupRes = node.logic === 'AND' ? triAnd(childResults) : triOr(childResults);
@@ -420,18 +426,32 @@ export function executeFormulaBatch(params: {
 export function formatFormulaSummaryZh(node: FormulaNode): string {
   if (node.type === 'condition') {
     const field = getFieldByKey(node.fieldKey);
-    const sysLabel = field ? SYSTEM_LABELS_ZH[field.system] : '未知体系';
+    const sysLabel = field ? SYSTEM_LABELS_ZH[field.system] : '未知';
     const fieldLabel = field ? field.label : node.fieldKey;
-    const opLabel = OPERATOR_LABELS_ZH[node.operator] || node.operator;
+    const opShortMap: Record<FormulaOperator, string> = {
+      eq: '=',
+      neq: '≠',
+      gt: '>',
+      gte: '≥',
+      lt: '<',
+      lte: '≤',
+      contains: '含',
+      not_contains: '不含',
+      in: '属',
+      not_in: '非属',
+      is_true: '为是',
+      is_false: '为否',
+    };
+    const opLabel = opShortMap[node.operator] || OPERATOR_LABELS_ZH[node.operator] || node.operator;
     const valStr =
       node.operator === 'is_true' || node.operator === 'is_false'
         ? ''
         : Array.isArray(node.value)
-          ? ` [${node.value.join('、')}]`
-          : ` ${String(node.value ?? '')}`;
+          ? `[${node.value.join('、')}]`
+          : `${String(node.value ?? '')}`;
     const prefix = node.negate ? '非(' : '';
     const suffix = node.negate ? ')' : '';
-    return `${prefix}${sysLabel}·${fieldLabel} ${opLabel}${valStr}${suffix}`;
+    return `${prefix}${sysLabel}·${fieldLabel}${opLabel}${valStr}${suffix}`;
   }
 
   if (!node.children || node.children.length === 0) {

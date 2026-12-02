@@ -60,14 +60,15 @@ const SIX_TIAN_GAN_OPTIONS = ['相冲', '合土', '合金', '合水', '合木', 
 const SIX_DI_ZHI_OPTIONS = ['相冲', '相刑', '自刑', '相破', '相害', '六合', '三合', '半合', '拱合', '三会'];
 const SIX_ZHENG_ZHU_OPTIONS = [
   '天冲地冲', '天冲地刑', '天冲地合', '天冲地害',
-  '天地双合', '天合地冲', '天比地冲', '天比地刑',
+  '天地双合', '天合地冲', '天比地冲', '天比地刑', '伏吟',
   '岁日天冲地冲', '岁日天合地冲', '岁日天地双合',
   '运日天冲地冲', '运日天地双合',
 ];
 const SIX_LIU_YUE_OPTIONS = [
-  '冲犯日支', '冲月提纲', '月岁相冲', '月运相冲',
-  '月岁同途', '月运同途', '天冲地冲', '天地双合',
-  '相刑', '相害', '引动三合', '半合', '伏吟', '气机平和',
+  '冲犯日支', '冲月提纲', '冲年支', '冲时支', '冲运支', '冲岁支',
+  '月岁相冲', '月运相冲', '月岁同途', '月运同途',
+  '天干冲', '天干合', '地支合', '天冲地冲', '天地双合',
+  '相刑', '相害', '引动三合', '半合', '拱合', '伏吟', '气机平和',
 ];
 const SIX_MORE_OPTIONS = ['岁运并临', '魁罡日', '十灵日', '十灵时', '四正全', '四生全', '四库全'];
 
@@ -168,7 +169,12 @@ export const DESTINY_FIELD_REGISTRY: DestinyFieldDefinition[] = [
   { key: 'astro.transit.jupiter.sign', system: 'astrology', group: '流年行运', label: '流年木星座', valueType: 'enum', allowedOperators: ENUM_OPS, options: ZODIAC_SIGN_OPTIONS, isTimeDependent: true },
   { key: 'astro.transit.saturn.sign', system: 'astrology', group: '流年行运', label: '流年土星座', valueType: 'enum', allowedOperators: ENUM_OPS, options: ZODIAC_SIGN_OPTIONS, isTimeDependent: true },
 
-  // ===================== 数字学 =====================
+  // ===================== 数字学（流年流月优先，再本命数） =====================
+  { key: 'num.flowYear', system: 'numerology', group: '流年流月', label: '流年数', valueType: 'number', allowedOperators: NUMBER_OPS, min: 1, max: 9, isTimeDependent: true },
+  { key: 'num.flowMonth', system: 'numerology', group: '流年流月', label: '流月数', valueType: 'number', allowedOperators: NUMBER_OPS, min: 1, max: 9, isTimeDependent: true },
+  { key: 'num.flowYearPlanet', system: 'numerology', group: '流年流月', label: '流年星体', valueType: 'enum', allowedOperators: ENUM_OPS, options: NUM_PLANET_OPTIONS, isTimeDependent: true },
+  { key: 'num.flowMonthMatchesBase', system: 'numerology', group: '流年流月', label: '流月命中本命', valueType: 'boolean', allowedOperators: BOOL_OPS, isTimeDependent: true, requiresBirthTime: true },
+  { key: 'num.flowMonthMatchedItems', system: 'numerology', group: '流年流月', label: '流月命中项', valueType: 'string_list', allowedOperators: LIST_OPS, options: NUM_BASE_ITEM_OPTIONS, isTimeDependent: true, requiresBirthTime: true },
   { key: 'num.core', system: 'numerology', group: '本命数', label: '核心数', valueType: 'number', allowedOperators: NUMBER_OPS, min: 1, max: 9 },
   { key: 'num.corePlanet', system: 'numerology', group: '本命数', label: '核心星体', valueType: 'enum', allowedOperators: ENUM_OPS, options: NUM_PLANET_OPTIONS },
   { key: 'num.essence', system: 'numerology', group: '本命数', label: '本质数', valueType: 'number', allowedOperators: NUMBER_OPS, min: 1, max: 9, requiresBirthTime: true },
@@ -179,11 +185,6 @@ export const DESTINY_FIELD_REGISTRY: DestinyFieldDefinition[] = [
   { key: 'num.noble', system: 'numerology', group: '本命数', label: '贵人数', valueType: 'number', allowedOperators: NUMBER_OPS, min: 1, max: 9 },
   { key: 'num.challenge', system: 'numerology', group: '本命数', label: '挑战数', valueType: 'number', allowedOperators: NUMBER_OPS, min: 1, max: 9, requiresBirthTime: true },
   { key: 'num.karma', system: 'numerology', group: '本命数', label: '因果数', valueType: 'number', allowedOperators: NUMBER_OPS, min: 1, max: 9, requiresBirthTime: true },
-  { key: 'num.flowYear', system: 'numerology', group: '流年流月', label: '流年数', valueType: 'number', allowedOperators: NUMBER_OPS, min: 1, max: 9, isTimeDependent: true },
-  { key: 'num.flowYearPlanet', system: 'numerology', group: '流年流月', label: '流年星体', valueType: 'enum', allowedOperators: ENUM_OPS, options: NUM_PLANET_OPTIONS, isTimeDependent: true },
-  { key: 'num.flowMonth', system: 'numerology', group: '流年流月', label: '流月数', valueType: 'number', allowedOperators: NUMBER_OPS, min: 1, max: 9, isTimeDependent: true },
-  { key: 'num.flowMonthMatchesBase', system: 'numerology', group: '流年流月', label: '流月命中本命', valueType: 'boolean', allowedOperators: BOOL_OPS, isTimeDependent: true, requiresBirthTime: true },
-  { key: 'num.flowMonthMatchedItems', system: 'numerology', group: '流年流月', label: '流月命中项', valueType: 'string_list', allowedOperators: LIST_OPS, options: NUM_BASE_ITEM_OPTIONS, isTimeDependent: true, requiresBirthTime: true },
 
   // ===================== 十二命宫（泰式巡环） =====================
   { key: 'houses.symbolName', system: 'houses', group: '十二命宫', label: '命宫名称', valueType: 'enum', allowedOperators: ENUM_OPS, options: THAI_HOUSE_NAME_OPTIONS, isTimeDependent: true },
