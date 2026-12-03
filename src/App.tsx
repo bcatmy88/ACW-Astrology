@@ -49,7 +49,8 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
-  FolderKanban
+  FolderKanban,
+  SquarePen
 } from 'lucide-react';
 import * as Astronomy from 'astronomy-engine';
 import { clsx, type ClassValue } from 'clsx';
@@ -651,6 +652,8 @@ function DestinyCard({ client, onReplace }: { client: SavedClient, onReplace: ()
 export default function App() {
   const [view, setView] = useState<'list' | 'form' | 'analyze' | 'cases' | 'notes' | 'backup' | 'appointments' | 'settings' | 'luopan' | 'formula'>('list');
   const [searchQuery, setSearchQuery] = useState('');
+  const [visibleClientCount, setVisibleClientCount] = useState(60);
+  const [mainUserPickerQuery, setMainUserPickerQuery] = useState('');
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
   const [cases, setCases] = useState<CaseItem[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
@@ -964,6 +967,10 @@ export default function App() {
   const [profileStepText, setProfileStepText] = useState('');
   const [targetLoadingClient, setTargetLoadingClient] = useState<SavedClient | null>(null);
 
+  useEffect(() => {
+    setVisibleClientCount(60);
+  }, [searchQuery, view]);
+
   const handleSetLang = (newLang: AppLanguage) => {
     setLangState(newLang);
     localStorage.setItem('archan_wang_lang', newLang);
@@ -1157,7 +1164,8 @@ export default function App() {
 
   const handleSaveAndAnalyze = async () => {
     if (!clientName || !clientPhone) {
-      alert("请填写姓名和电话 (Name and Phone are compulsory)");
+      setSaveStatus('error');
+      setTimeout(() => setSaveStatus('idle'), 2500);
       return;
     }
 
@@ -1208,7 +1216,7 @@ export default function App() {
     setIsSaving(false);
     setEditingClientId(null);
 
-    // On-demand destiny generation with loading bar to avoid phone lag
+    // On-demand destiny generation with loading bar
     setIsGeneratingProfile(true);
     setTargetLoadingClient(targetClient!);
     setProfileProgress(15);
@@ -1244,7 +1252,7 @@ export default function App() {
   };
 
   const loadClient = async (client: SavedClient) => {
-    // On-demand async destiny profile loading with progress bar (saves memory & prevents mobile lag)
+    // On-demand async destiny profile loading with progress bar
     setIsGeneratingProfile(true);
     setTargetLoadingClient(client);
     setProfileProgress(15);
@@ -1262,7 +1270,6 @@ export default function App() {
     setProfileProgress(92);
     setProfileStepText(lang === 'zh' ? '正在解算西洋占星星历与行星相位...' : 'Resolving Western astrological ephemeris & aspects...');
 
-    // Apply values on-demand with country code parsing
     const parsedPhone = parsePhoneNumber(client.phone, '+60');
     setClientName(client.name);
     setClientCountryCode(parsedPhone.countryCode);
@@ -1342,13 +1349,62 @@ export default function App() {
     setTimeout(() => setNotesSaveFeedback(false), 2000);
   };
 
-  const filteredClients = savedClients.filter(c => 
-    c.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    c.phone.includes(searchQuery)
+  const filteredClients = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return savedClients;
+    return savedClients.filter(c =>
+      c.name.toLowerCase().includes(q) ||
+      (c.phone || '').includes(q)
+    );
+  }, [savedClients, searchQuery]);
+
+  const mainUser = useMemo(
+    () => (mainUserId ? savedClients.find(c => c.id === mainUserId) : undefined),
+    [savedClients, mainUserId]
   );
+
+  const mainUserDashboardData = useMemo(() => {
+    if (!mainUser) return null;
+    try {
+      const [y, m, d] = mainUser.birthDate.split('-').map(Number);
+      const [hh, mm] = (mainUser.birthTime || '12:00').split(':').map(Number);
+      const mSolar = Solar.fromYmdHms(y, m, d, hh || 12, mm || 0, 0);
+      const mLunar = mSolar.getLunar();
+      const mEightChar = mLunar.getEightChar();
+      const mBazi = [mEightChar.getTime(), mEightChar.getDay(), mEightChar.getMonth(), mEightChar.getYear()];
+
+      const nowDate = new Date();
+      const nowSolar = Solar.fromDate(nowDate);
+      const nowLunar = nowSolar.getLunar();
+      const nowEightChar = nowLunar.getEightChar();
+      const currentBazi = [
+        { label: '流年', bazi: nowEightChar.getYear() },
+        { label: '流月', bazi: getRealtimeLiuYue(nowDate) },
+        { label: '流日', bazi: nowEightChar.getDay() }
+      ];
+
+      const yRoot = getRootDigit(y);
+      const mRoot = getRootDigit(m);
+      const dRoot = getRootDigit(d);
+      const coreNumber = getRootDigit(yRoot + mRoot + dRoot);
+
+      const currentYear = nowDate.getFullYear();
+      const currentMonth = nowDate.getMonth() + 1;
+      const currentDay = nowDate.getDate();
+
+      const numYear = getRootDigit(coreNumber + getRootDigit(currentYear));
+      const numMonth = getRootDigit(coreNumber + getRootDigit(currentYear) + getRootDigit(currentMonth));
+      const numDay = getRootDigit(coreNumber + getRootDigit(currentYear) + getRootDigit(currentMonth) + getRootDigit(currentDay));
+
+      return { mBazi, currentBazi, coreNumber, numYear, numMonth, numDay };
+    } catch {
+      return null;
+    }
+  }, [mainUser]);
 
   // --- Western Astrology Calculation ---
   const westernData = useMemo(() => {
+    if (view !== 'analyze' || activeTab !== 'western') return null;
     try {
     const [y, m, d] = birthDate.split('-').map(Number);
     const [hh, mm] = birthTime.split(':').map(Number);
@@ -1452,7 +1508,7 @@ export default function App() {
       console.error(e);
       return null;
     }
-  }, [birthDate, birthTime, latitude, longitude]);
+  }, [view, activeTab, birthDate, birthTime, latitude, longitude, timezone]);
 
   const aspects = useMemo(() => {
     if (!westernData) return [];
@@ -1518,6 +1574,7 @@ export default function App() {
 
   // Comprehensive Multi-Chart Astronomical Calculation Engine
   const currentAstroChart = useMemo<MultiChartResult | null>(() => {
+    if (view !== 'analyze' || activeTab !== 'western') return null;
     try {
       return computeAstrologyMultiChart({
         chartType: selectedAstroChart,
@@ -1541,6 +1598,8 @@ export default function App() {
       return null;
     }
   }, [
+    view,
+    activeTab,
     selectedAstroChart,
     birthDate,
     birthTime,
@@ -1557,9 +1616,9 @@ export default function App() {
 
   // Transits Planetary Positions
   const transitPlanets = useMemo<TransitPlanet[]>(() => {
-    if (!westernData) return [];
+    if (view !== 'analyze' || activeTab !== 'western' || !westernData) return [];
     return calculateTransitPlanets(transitDate, transitTime, timezone, westernData.ascSignIdx);
-  }, [transitDate, transitTime, timezone, westernData]);
+  }, [view, activeTab, transitDate, transitTime, timezone, westernData]);
 
   // Transits to Natal Aspects
   const transitAspects = useMemo<TransitAspect[]>(() => {
@@ -1676,7 +1735,7 @@ export default function App() {
   
   // 细盘六柱提示 (Six Pillars Deep Analysis: 年、月、日、时、大运、流年 + 流月)
   const sixPillarsTips = useMemo<SixPillarsResult | null>(() => {
-    if (!data) return null;
+    if (view !== 'analyze' || activeTab !== 'bazi' || !data) return null;
     const { eightChar } = data;
     const suiGan = currentLiuNian ? currentLiuNian.getGanZhi().substring(0, 1) : '';
     const suiZhi = currentLiuNian ? currentLiuNian.getGanZhi().substring(1, 2) : '';
@@ -1694,10 +1753,13 @@ export default function App() {
       },
       yueGan && yueZhi ? { gan: yueGan, zhi: yueZhi } : undefined
     );
-  }, [data, daYunGan, daYunZhi, currentLiuNian, currentLiuYue, selectedYueIndex]);
+  }, [view, activeTab, data, daYunGan, daYunZhi, currentLiuNian, currentLiuYue, selectedYueIndex]);
 
   // Calculate LiuRi (Days) correctly using Bazi sectional month boundaries (solar terms)
   const liuRiList = useMemo(() => {
+    if (view !== 'analyze' || activeTab !== 'bazi') {
+      return [{ getDay: () => 1, getGanZhi: () => "甲子", getLunarDay: () => "初一", getDateStr: () => "" }];
+    }
     try {
       const year = currentLiuNian.getYear();
       const sectionalNames = ['立春', '惊蛰', '清明', '立夏', '芒种', '小暑', '立秋', '白露', '寒露', '立冬', '大雪', '小寒'];
@@ -1776,7 +1838,7 @@ export default function App() {
       console.error("LiuRi Calculation Error:", e);
       return [{ getDay: () => 1, getGanZhi: () => "甲子", getLunarDay: () => "初一", getDateStr: () => "" }];
     }
-  }, [currentLiuNian, selectedYueIndex]);
+  }, [view, activeTab, currentLiuNian, selectedYueIndex]);
 
   const defaultLiuRi = {
     getDay: () => 1,
@@ -2193,100 +2255,91 @@ export default function App() {
             </header>
 
             {/* MAIN USER DASHBOARD */}
-            {(() => {
-              const mainUser = savedClients.find(c => c.id === mainUserId);
-              if (!mainUser) {
-                return (
-                  <div className="flex flex-col items-center">
-                    <div className="w-full max-w-[320px] bg-zinc-900/40 border border-zinc-800 border-dashed p-4 rounded-xl flex flex-col items-center justify-center gap-2 text-center">
-                      <div className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-600">
-                        <User className="w-4 h-4" />
-                      </div>
-                      <p className="text-xs font-bold text-zinc-400">尚未设置个人主页</p>
-                      
-                      <button 
-                        type="button"
-                        onClick={() => setShowMainUserPicker(true)}
-                        className="w-full mt-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:brightness-110 active:scale-[0.98] text-zinc-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all"
-                      >
-                        <User className="w-4 h-4 text-zinc-950 shrink-0" />
-                        <span>从已有档案选择</span>
-                      </button>
-                    </div>
+            {!mainUser || !mainUserDashboardData ? (
+              <div className="flex flex-col items-center">
+                <div className="w-full max-w-[320px] bg-zinc-900/40 border border-zinc-800 border-dashed p-4 rounded-xl flex flex-col items-center justify-center gap-2 text-center">
+                  <div className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-600">
+                    <User className="w-4 h-4" />
+                  </div>
+                  <p className="text-xs font-bold text-zinc-400">尚未设置个人主页</p>
+                  
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      setMainUserPickerQuery('');
+                      setShowMainUserPicker(true);
+                    }}
+                    className="w-full mt-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:brightness-110 active:scale-[0.98] text-zinc-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all"
+                  >
+                    <User className="w-4 h-4 text-zinc-950 shrink-0" />
+                    <span>从已有档案选择</span>
+                  </button>
+                </div>
 
-                    {/* PIKER MODAL */}
-                    {showMainUserPicker && (
-                      <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-                        <div className="bg-zinc-900 border border-zinc-800 w-full max-w-md rounded-2xl overflow-hidden shadow-2xl">
-                          <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
-                            <h3 className="font-bold text-white">选择个人档案</h3>
-                            <button onClick={() => setShowMainUserPicker(false)} className="p-1 hover:bg-zinc-800 rounded-lg">
-                              <ChevronLeft className="w-5 h-5 text-zinc-500" />
-                            </button>
-                          </div>
-                          <div className="max-h-[60vh] overflow-y-auto p-2 flex flex-col gap-1">
-                            {savedClients.length === 0 ? (
-                              <div className="p-8 text-center text-zinc-500 text-sm italic">暂无档案，请先添加。</div>
-                            ) : (
-                              savedClients.map(client => (
-                                <button
-                                  key={client.id}
-                                  onClick={() => {
-                                    setAsMainUser(client.id);
-                                    setShowMainUserPicker(false);
-                                  }}
-                                  className="flex items-center gap-3 p-3 hover:bg-zinc-800 rounded-xl transition-colors text-left group"
-                                >
-                                  <div className="w-10 h-10 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-600 group-hover:text-gold transition-colors">
-                                    <User className="w-5 h-5" />
-                                  </div>
-                                  <div className="flex flex-col">
-                                    <span className="text-sm font-bold text-white">{client.name}</span>
-                                    <span className="text-[10px] text-zinc-500">{client.birthDate}</span>
-                                  </div>
-                                </button>
-                              ))
-                            )}
+                {/* PIKER MODAL */}
+                {showMainUserPicker && (
+                  <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+                    <div className="bg-zinc-900 border border-zinc-800 w-full max-w-md rounded-2xl overflow-hidden shadow-2xl">
+                      <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
+                        <h3 className="font-bold text-white">选择个人档案</h3>
+                        <button onClick={() => setShowMainUserPicker(false)} className="p-1 hover:bg-zinc-800 rounded-lg cursor-pointer">
+                          <ChevronLeft className="w-5 h-5 text-zinc-500" />
+                        </button>
+                      </div>
+                      {savedClients.length > 10 && (
+                        <div className="p-2.5 border-b border-zinc-800/80">
+                          <div className="relative">
+                            <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={mainUserPickerQuery}
+                              onChange={e => setMainUserPickerQuery(e.target.value)}
+                              placeholder="搜索姓名或生日..."
+                              className="w-full pl-9 pr-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-gold"
+                            />
                           </div>
                         </div>
+                      )}
+                      <div className="max-h-[60vh] overflow-y-auto p-2 flex flex-col gap-1">
+                        {(() => {
+                          const q = mainUserPickerQuery.trim().toLowerCase();
+                          const pickerClients = q
+                            ? savedClients.filter(
+                                c =>
+                                  c.name.toLowerCase().includes(q) ||
+                                  (c.birthDate || '').includes(q) ||
+                                  (c.phone || '').includes(q)
+                              )
+                            : savedClients;
+                          if (pickerClients.length === 0) {
+                            return <div className="p-8 text-center text-zinc-500 text-sm italic">暂无档案，请先添加。</div>;
+                          }
+                          return pickerClients.slice(0, 80).map(client => (
+                            <button
+                              key={client.id}
+                              onClick={() => {
+                                setAsMainUser(client.id);
+                                setShowMainUserPicker(false);
+                              }}
+                              className="flex items-center gap-3 p-3 hover:bg-zinc-800 rounded-xl transition-colors text-left group cursor-pointer"
+                            >
+                              <div className="w-10 h-10 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-600 group-hover:text-gold transition-colors">
+                                <User className="w-5 h-5" />
+                              </div>
+                              <div className="flex flex-col">
+                                <span className="text-sm font-bold text-white">{client.name}</span>
+                                <span className="text-[10px] text-zinc-500">{client.birthDate}</span>
+                              </div>
+                            </button>
+                          ));
+                        })()}
                       </div>
-                    )}
+                    </div>
                   </div>
-                );
-              }
-
-              // Calculate Bazi for Main User
-              const [y, m, d] = mainUser.birthDate.split('-').map(Number);
-              const [hh, mm] = mainUser.birthTime.split(':').map(Number);
-              const mSolar = Solar.fromYmdHms(y, m, d, hh, mm, 0);
-              const mLunar = mSolar.getLunar();
-              const mEightChar = mLunar.getEightChar();
-              const mBazi = [mEightChar.getTime(), mEightChar.getDay(), mEightChar.getMonth(), mEightChar.getYear()];
-
-              // Current Bazi
-              const nowSolar = Solar.fromDate(new Date());
-              const nowLunar = nowSolar.getLunar();
-              const nowEightChar = nowLunar.getEightChar();
-              const currentBazi = [
-                { label: '流年', bazi: nowEightChar.getYear() },
-                { label: '流月', bazi: getRealtimeLiuYue(new Date()) },
-                { label: '流日', bazi: nowEightChar.getDay() }
-              ];
-
-              // Numerology Calculation for Main User
-              const yRoot = getRootDigit(y);
-              const mRoot = getRootDigit(m);
-              const dRoot = getRootDigit(d);
-              const coreNumber = getRootDigit(yRoot + mRoot + dRoot);
-              
-              const currentYear = new Date().getFullYear();
-              const currentMonth = new Date().getMonth() + 1;
-              const currentDay = new Date().getDate();
-
-              const numYear = getRootDigit(coreNumber + getRootDigit(currentYear));
-              const numMonth = getRootDigit(coreNumber + getRootDigit(currentYear) + getRootDigit(currentMonth));
-              const numDay = getRootDigit(coreNumber + getRootDigit(currentYear) + getRootDigit(currentMonth) + getRootDigit(currentDay));
-
+                )}
+              </div>
+            ) : (() => {
+              const { mBazi, currentBazi, coreNumber, numYear, numMonth, numDay } = mainUserDashboardData;
               return (
                 <div className="flex flex-col items-center">
                   <div className="w-full max-w-[440px] bg-gradient-to-br from-zinc-900 to-zinc-950 border border-zinc-800 p-4 rounded-2xl shadow-xl flex flex-col gap-3.5 relative overflow-hidden group">
@@ -2309,13 +2362,20 @@ export default function App() {
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button 
-                        onClick={() => setMainUserId(null)} 
-                        className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/60 transition-colors cursor-pointer"
-                        title="取消设置"
+                        type="button"
+                        onClick={() => {
+                          localStorage.removeItem('archan_wang_main_user_id');
+                          setMainUserId(null);
+                          setMainUserPickerQuery('');
+                          setShowMainUserPicker(true);
+                        }} 
+                        className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-400 hover:text-gold hover:bg-zinc-800/60 transition-colors cursor-pointer"
+                        title="更换个人档案"
                       >
-                        <Settings className="w-4 h-4" />
+                        <SquarePen className="w-4 h-4" />
                       </button>
                       <button 
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           loadClient(mainUser);
@@ -2422,7 +2482,7 @@ export default function App() {
               </div>
               
               <div className="grid grid-cols-1 gap-2.5">
-                {filteredClients.map((client) => (
+                {filteredClients.slice(0, visibleClientCount).map((client) => (
                   <div 
                     key={client.id}
                     className="group bg-zinc-900/60 border border-zinc-800 hover:border-zinc-700 p-3.5 sm:p-4 rounded-xl flex items-center justify-between gap-2 transition-all shadow-sm"
@@ -2437,7 +2497,7 @@ export default function App() {
                       <div className="flex flex-col items-start min-w-0 flex-1">
                         <span className="text-base font-bold text-white mb-1 leading-snug truncate w-full">{client.name}</span>
                         <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-xs font-medium text-zinc-400">
-                          <span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5 text-zinc-500 shrink-0" />{client.phone}</span>
+                          <span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5 text-zinc-500 shrink-0" />{client.phone || '未留电话'}</span>
                           <span className="flex items-center gap-1.5"><CalendarIcon className="w-3.5 h-3.5 text-zinc-500 shrink-0" />{client.birthDate}</span>
                         </div>
                         {client.notes && (
@@ -2472,6 +2532,16 @@ export default function App() {
                     </div>
                   </div>
                 ))}
+
+                {filteredClients.length > visibleClientCount && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleClientCount(prev => prev + 80)}
+                    className="w-full py-3 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 text-xs font-bold text-gold cursor-pointer transition-colors"
+                  >
+                    加载更多档案（还有 {filteredClients.length - visibleClientCount} 笔）
+                  </button>
+                )}
                 
                 {filteredClients.length === 0 && (
                   <div className="py-20 flex flex-col items-center justify-center text-zinc-600 gap-3">
@@ -2633,6 +2703,13 @@ export default function App() {
                     className="bg-black border border-zinc-800 rounded-xl px-4 py-3 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-gold focus:ring-0 transition-all font-sans resize-y min-h-[80px]" 
                   />
                 </div>
+
+                {saveStatus === 'error' && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs font-bold text-rose-300 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                    <span>请填写姓名和电话</span>
+                  </div>
+                )}
 
                 <button 
                   onClick={handleSaveAndAnalyze}

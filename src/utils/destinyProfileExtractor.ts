@@ -88,7 +88,7 @@ export interface ClientDestinySnapshot {
 }
 
 const snapshotCache = new Map<string, ClientDestinySnapshot>();
-const MAX_CACHE_SIZE = 1500;
+const MAX_CACHE_SIZE = 5000;
 
 export function clearDestinySnapshotCache() {
   snapshotCache.clear();

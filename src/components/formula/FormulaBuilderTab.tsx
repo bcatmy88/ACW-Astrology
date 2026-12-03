@@ -554,6 +554,8 @@ export default function FormulaBuilderTab({
   const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1);
   const [expandedFormulaId, setExpandedFormulaId] = useState<string | null>(null);
+  const [expandedRowLimit, setExpandedRowLimit] = useState<number>(80);
+  const [scopeRenderLimit, setScopeRenderLimit] = useState<number>(90);
 
   // 拖拽排序状态（兼容电脑鼠标与手机触控）
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -668,9 +670,60 @@ export default function FormulaBuilderTab({
     return savedClients.filter(c => isCreatedToday(c.createdAt, start.getTime(), end.getTime())).length;
   }, [savedClients]);
 
+  // 按方程式缓存筛选结果：拖拽调序或界面微调时不重算整个命盘库
+  const evalCacheRef = useRef<{
+    clientsRef: SavedClient[];
+    year: number;
+    month: number;
+    byKey: Map<
+      string,
+      {
+        effectiveYear: number;
+        effectiveMonth: number;
+        hasCustomScope: boolean;
+        scopeCount: number;
+        matchedRows: Array<{
+          client: SavedClient;
+          liunianShiShen: string;
+          liuyueShiShen: string;
+          numFlowYear: string;
+          numFlowMonth: string;
+        }>;
+        unknownCount: number;
+      }
+    >;
+  }>({ clientsRef: [], year: -1, month: -1, byKey: new Map() });
+
   // 实时计算每条方程式在当前年月下的「符合」人物名单：仅保留八字流年/流月十神与数字学流年/流月
   const evaluatedItems = useMemo(() => {
+    const cache = evalCacheRef.current;
+    if (
+      cache.clientsRef !== savedClients ||
+      cache.year !== selectedYear ||
+      cache.month !== selectedMonth
+    ) {
+      cache.clientsRef = savedClients;
+      cache.year = selectedYear;
+      cache.month = selectedMonth;
+      cache.byKey.clear();
+    }
+
     return formulas.map(formula => {
+      const cacheKey = [
+        formula.id,
+        formula.updatedAt,
+        formula.version,
+        formula.yearMode,
+        formula.fixedYear ?? '',
+        formula.fixedMonth ?? '',
+        (formula.targetClientIds || []).join(','),
+      ].join('|');
+
+      const cached = cache.byKey.get(cacheKey);
+      if (cached) {
+        return { formula, ...cached };
+      }
+
       const { year: effY, month: effM } = resolveEffectiveYearMonth(
         formula,
         selectedYear,
@@ -681,7 +734,9 @@ export default function FormulaBuilderTab({
       const hasCustomScope =
         Array.isArray(formula.targetClientIds) && formula.targetClientIds.length > 0;
       const scopeClients = hasCustomScope
-        ? savedClients.filter(c => formula.targetClientIds!.includes(c.id))
+        ? formula.targetClientIds!
+            .map(id => clientMap.get(id))
+            .filter((c): c is SavedClient => Boolean(c))
         : savedClients;
 
       const matchedRows: Array<{
@@ -710,8 +765,7 @@ export default function FormulaBuilderTab({
         }
       }
 
-      return {
-        formula,
+      const entry = {
         effectiveYear: effY,
         effectiveMonth: effM,
         hasCustomScope,
@@ -719,8 +773,14 @@ export default function FormulaBuilderTab({
         matchedRows,
         unknownCount,
       };
+      cache.byKey.set(cacheKey, entry);
+
+      return {
+        formula,
+        ...entry,
+      };
     });
-  }, [formulas, savedClients, selectedYear, selectedMonth]);
+  }, [formulas, savedClients, clientMap, selectedYear, selectedMonth]);
 
   const filteredClientsForScope = useMemo(() => {
     const q = clientFilterSearch.trim().toLowerCase();
@@ -1069,7 +1129,10 @@ export default function FormulaBuilderTab({
                     <input
                       type="text"
                       value={clientFilterSearch}
-                      onChange={e => setClientFilterSearch(e.target.value)}
+                      onChange={e => {
+                        setClientFilterSearch(e.target.value);
+                        setScopeRenderLimit(90);
+                      }}
                       placeholder="搜姓名或生日..."
                       className="w-full pl-8 pr-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white focus:outline-none focus:border-amber-400"
                     />
@@ -1094,7 +1157,7 @@ export default function FormulaBuilderTab({
                   <div className="py-4 text-center text-xs text-zinc-500">无匹配档案</div>
                 ) : (
                   <div className="max-h-44 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5 pr-0.5">
-                    {filteredClientsForScope.map(client => {
+                    {filteredClientsForScope.slice(0, scopeRenderLimit).map(client => {
                       const checked = formSelectedClientIds.includes(client.id);
                       return (
                         <button
@@ -1108,15 +1171,24 @@ export default function FormulaBuilderTab({
                           }`}
                         >
                           <div className="min-w-0">
-                            <FitText maxPx={13} minPx={10} className="font-bold">
+                            <div className="text-xs sm:text-[13px] font-bold truncate">
                               {client.name}
-                            </FitText>
+                            </div>
                             <div className="text-[10px] font-mono text-zinc-500">{client.birthDate}</div>
                           </div>
                           {checked && <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
                         </button>
                       );
                     })}
+                    {filteredClientsForScope.length > scopeRenderLimit && (
+                      <button
+                        type="button"
+                        onClick={() => setScopeRenderLimit(prev => prev + 120)}
+                        className="col-span-2 sm:col-span-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-amber-500/40 text-xs font-bold text-amber-400 cursor-pointer"
+                      >
+                        显示更多档案（还有 {filteredClientsForScope.length - scopeRenderLimit} 人）
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1218,7 +1290,10 @@ export default function FormulaBuilderTab({
 
                       <button
                         type="button"
-                        onClick={() => setExpandedFormulaId(isExpanded ? null : formula.id)}
+                        onClick={() => {
+                          setExpandedRowLimit(80);
+                          setExpandedFormulaId(isExpanded ? null : formula.id);
+                        }}
                         className="flex-1 flex items-center gap-1.5 min-w-0 text-left cursor-pointer"
                       >
                         <span className="text-xs font-mono font-bold tabular-nums text-zinc-400 shrink-0">
@@ -1290,7 +1365,10 @@ export default function FormulaBuilderTab({
                         )}
                         <button
                           type="button"
-                          onClick={() => setExpandedFormulaId(isExpanded ? null : formula.id)}
+                          onClick={() => {
+                            setExpandedRowLimit(80);
+                            setExpandedFormulaId(isExpanded ? null : formula.id);
+                          }}
                           className="p-1 sm:p-1.5 text-zinc-400 hover:text-white cursor-pointer"
                         >
                           {isExpanded ? (
@@ -1343,7 +1421,7 @@ export default function FormulaBuilderTab({
                           </div>
 
                           <div className="divide-y divide-zinc-800/60">
-                            {matchedRows.map((row, rowIdx) => (
+                            {matchedRows.slice(0, expandedRowLimit).map((row, rowIdx) => (
                               <div
                                 key={row.client.id}
                                 className="grid grid-cols-[20px_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.85fr)_32px_32px_44px] sm:grid-cols-[28px_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_44px_44px_68px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-4 py-2.5 items-center hover:bg-zinc-900/60 transition-colors"
@@ -1352,19 +1430,19 @@ export default function FormulaBuilderTab({
                                   {rowIdx + 1}
                                 </div>
                                 <div className="min-w-0 overflow-hidden">
-                                  <FitText maxPx={14} minPx={10} className="font-bold text-white">
+                                  <span className="block truncate text-xs sm:text-sm font-bold text-white">
                                     {row.client.name}
-                                  </FitText>
+                                  </span>
                                 </div>
                                 <div className="min-w-0 overflow-hidden">
-                                  <FitText maxPx={13} minPx={9} className="font-semibold text-zinc-200">
+                                  <span className="block truncate text-xs sm:text-sm font-semibold text-zinc-200">
                                     {row.liunianShiShen}
-                                  </FitText>
+                                  </span>
                                 </div>
                                 <div className="min-w-0 overflow-hidden">
-                                  <FitText maxPx={13} minPx={9} className="text-zinc-300">
+                                  <span className="block truncate text-xs sm:text-sm text-zinc-300">
                                     {row.liuyueShiShen}
-                                  </FitText>
+                                  </span>
                                 </div>
                                 <div className={`text-center font-mono tabular-nums text-xs sm:text-sm font-black ${theme.countText}`}>
                                   {row.numFlowYear}
@@ -1387,6 +1465,18 @@ export default function FormulaBuilderTab({
                               </div>
                             ))}
                           </div>
+
+                          {matchedRows.length > expandedRowLimit && (
+                            <div className="px-3.5 sm:px-4 py-2.5 border-t border-zinc-800/70 flex justify-center">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedRowLimit(prev => prev + 100)}
+                                className="px-4 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-xs font-bold text-amber-400 cursor-pointer"
+                              >
+                                显示更多（还有 {matchedRows.length - expandedRowLimit} 人）
+                              </button>
+                            </div>
+                          )}
 
                           {unknownCount > 0 && (
                             <div className="px-3.5 sm:px-4 py-2 border-t border-zinc-800/70 text-xs text-amber-400/80">
