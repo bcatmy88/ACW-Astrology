@@ -247,15 +247,45 @@ export async function parseSqliteDatabaseBytes(
     throw new Error('该文件不是有效的 SQLite (.db) 数据库文件');
   }
 
-  const sqlJsModule = await import('sql.js');
-  const initSqlJs = sqlJsModule.default;
+  const sqlJsModule = (await import('sql.js')) as any;
+  const initSqlJs =
+    typeof sqlJsModule?.default === 'function'
+      ? sqlJsModule.default
+      : typeof sqlJsModule?.default?.default === 'function'
+        ? sqlJsModule.default.default
+        : sqlJsModule;
+
+  if (typeof initSqlJs !== 'function') {
+    throw new Error('SQLite 解析引擎加载失败，请刷新页面后重试');
+  }
+
   const isBrowser = typeof window !== 'undefined';
+  const baseUrl = (import.meta as any).env?.BASE_URL || '/';
+  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+
+  let wasmBinary: ArrayBuffer | undefined;
+  if (isBrowser) {
+    try {
+      const wasmUrl = `${normalizedBase}sql-wasm-browser.wasm`;
+      const resp = await fetch(wasmUrl);
+      if (resp.ok) {
+        const buf = await resp.arrayBuffer();
+        const magic = new Uint8Array(buf.slice(0, 4));
+        // WASM magic: \0asm (0x00 0x61 0x73 0x6d)
+        if (magic[0] === 0x00 && magic[1] === 0x61 && magic[2] === 0x73 && magic[3] === 0x6d) {
+          wasmBinary = buf;
+        }
+      }
+    } catch {
+      // fallback to locateFile below
+    }
+  }
 
   const SQL = await initSqlJs(
     isBrowser
-      ? {
-          locateFile: (file: string) => `/${file}`,
-        }
+      ? wasmBinary
+        ? { wasmBinary }
+        : { locateFile: (file: string) => `${normalizedBase}${file}` }
       : undefined
   );
 

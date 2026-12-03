@@ -170,11 +170,9 @@ export default function BackupView({
     return normalized;
   };
 
-  // File selection for restore (.json or .db / .sqlite / .sqlite3)
-  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const [isDragOver, setIsDragOver] = useState(false);
 
+  const processSelectedFile = async (file: File) => {
     setRestoreError(null);
     setRestoreSuccess(false);
     setRestoredSummary(null);
@@ -222,6 +220,24 @@ export default function BackupView({
     } finally {
       setIsParsingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  // File selection for restore (.json or .db / .Db / .sqlite / .sqlite3)
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processSelectedFile(file);
+  };
+
+  const handleDropFile = async (e: React.DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(false);
+    if (isParsingFile) return;
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      await processSelectedFile(file);
     }
   };
 
@@ -374,18 +390,27 @@ export default function BackupView({
           <span className="text-[11px] font-mono text-zinc-400">支持 .json / .db</span>
         </div>
 
-        <input
-          type="file"
-          ref={fileInputRef}
-          accept=".json,.db,.sqlite,.sqlite3,application/json,application/x-sqlite3,application/vnd.sqlite3"
-          onChange={handleFileSelect}
-          className="hidden"
-        />
-
-        <div
-          onClick={() => !isParsingFile && fileInputRef.current?.click()}
-          className="min-h-[60px] border border-dashed border-zinc-700 hover:border-gold/50 bg-black/30 hover:bg-zinc-900/50 rounded-xl p-4 flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
+        {/* 不加 accept 限制，避免安卓手机文件选择器将 .Db / .db 置灰无法点击 */}
+        <label
+          onDragOver={e => {
+            e.preventDefault();
+            if (!isParsingFile) setIsDragOver(true);
+          }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={handleDropFile}
+          className={`min-h-[68px] border border-dashed rounded-xl p-4 flex items-center justify-center gap-2.5 transition-colors cursor-pointer select-none ${
+            isDragOver
+              ? 'border-gold bg-gold/10'
+              : 'border-zinc-700 hover:border-gold/50 bg-black/30 hover:bg-zinc-900/50'
+          }`}
         >
+          <input
+            type="file"
+            ref={fileInputRef}
+            disabled={isParsingFile}
+            onChange={handleFileSelect}
+            className="sr-only"
+          />
           {isParsingFile ? (
             <>
               <Loader2 className="w-5 h-5 text-gold animate-spin" />
@@ -398,12 +423,12 @@ export default function BackupView({
               <UploadCloud className="w-5 h-5 text-zinc-400 shrink-0" />
               <span className="text-xs sm:text-sm font-semibold text-zinc-200 text-center">
                 {lang === 'zh'
-                  ? '点击选择备份文件 (.json 或 SQLite .db 数据库)'
-                  : 'Select backup file (.json or SQLite .db)'}
+                  ? '点击选择备份文件 (.json 或 .db / .Db 数据库)'
+                  : 'Select backup file (.json or .db / .Db database)'}
               </span>
             </>
           )}
-        </div>
+        </label>
 
         {/* Error message */}
         {restoreError && (
