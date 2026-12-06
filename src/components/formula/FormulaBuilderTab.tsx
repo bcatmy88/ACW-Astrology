@@ -54,6 +54,12 @@ interface FormulaBuilderTabProps {
   onDeleteFormula: (formulaId: string) => void;
   onReorderFormulas: (orderedIds: string[]) => void;
   onInspectClient?: (client: SavedClient) => void;
+  expandedFormulaId?: string | null;
+  onChangeExpandedFormulaId?: (id: string | null) => void;
+  selectedYear?: number;
+  onChangeSelectedYear?: (year: number) => void;
+  selectedMonth?: number;
+  onChangeSelectedMonth?: (month: number) => void;
 }
 
 const SYSTEMS: DestinySystem[] = ['bazi', 'astrology', 'numerology', 'houses'];
@@ -549,13 +555,43 @@ export default function FormulaBuilderTab({
   onDeleteFormula,
   onReorderFormulas,
   onInspectClient,
+  expandedFormulaId: controlledExpandedFormulaId,
+  onChangeExpandedFormulaId,
+  selectedYear: controlledSelectedYear,
+  onChangeSelectedYear,
+  selectedMonth: controlledSelectedMonth,
+  onChangeSelectedMonth,
 }: FormulaBuilderTabProps) {
   const now = new Date();
-  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1);
-  const [expandedFormulaId, setExpandedFormulaId] = useState<string | null>(null);
+  const [localSelectedYear, setLocalSelectedYear] = useState<number>(now.getFullYear());
+  const [localSelectedMonth, setLocalSelectedMonth] = useState<number>(now.getMonth() + 1);
+  const [localExpandedFormulaId, setLocalExpandedFormulaId] = useState<string | null>(null);
   const [expandedRowLimit, setExpandedRowLimit] = useState<number>(80);
   const [scopeRenderLimit, setScopeRenderLimit] = useState<number>(90);
+
+  const selectedYear = controlledSelectedYear ?? localSelectedYear;
+  const selectedMonth = controlledSelectedMonth ?? localSelectedMonth;
+  const expandedFormulaId =
+    controlledExpandedFormulaId !== undefined
+      ? controlledExpandedFormulaId
+      : localExpandedFormulaId;
+
+  const setSelectedYear = (val: number | ((prev: number) => number)) => {
+    const next = typeof val === 'function' ? val(selectedYear) : val;
+    setLocalSelectedYear(next);
+    onChangeSelectedYear?.(next);
+  };
+
+  const setSelectedMonth = (val: number | ((prev: number) => number)) => {
+    const next = typeof val === 'function' ? val(selectedMonth) : val;
+    setLocalSelectedMonth(next);
+    onChangeSelectedMonth?.(next);
+  };
+
+  const setExpandedFormulaId = (val: string | null) => {
+    setLocalExpandedFormulaId(val);
+    onChangeExpandedFormulaId?.(val);
+  };
 
   // 拖拽排序状态（兼容电脑鼠标与手机触控）
   const [draggedId, setDraggedId] = useState<string | null>(null);

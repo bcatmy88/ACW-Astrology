@@ -13,6 +13,7 @@ export interface SavedClient {
 }
 
 export type CaseStatus = 'Reviewing' | 'Executing' | 'Settled' | 'Canceled';
+export type CaseRepeat = 'none' | 'daily' | 'monthly' | 'yearly';
 export type AppLanguage = 'zh' | 'en';
 
 export type AppointmentStatus = 'Pending' | 'Completed' | 'Canceled';
@@ -37,6 +38,8 @@ export interface CaseItem {
   clientId: string; // Associated client ID from savedClients
   description: string;
   status: CaseStatus;
+  repeat?: CaseRepeat; // 可重复周期：不重复 / 每日 / 每月 / 每年
+  dueDate?: string; // YYYY-MM-DD 当前期数日期
   createdAt: number;
   updatedAt: number;
 }
@@ -53,6 +56,33 @@ export interface NoteItem {
   keywords?: string[]; // Multiple keyword category tags (e.g. ["八字命理", "风水", "客户问事"])
 }
 
+export type AccountingType = 'income' | 'expense';
+export type AccountingPaymentMethod = 'cash' | 'bank' | 'ewallet' | 'card';
+
+export interface AccountingEntry {
+  id: string;
+  type: AccountingType;
+  amount: number;
+  category: string;
+  date: string; // YYYY-MM-DD
+  paymentMethod: AccountingPaymentMethod;
+  receiptNumber?: string;
+  clientId?: string;
+  clientName?: string;
+  clientPhone?: string;
+  note?: string;
+  billImage?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CompanyInfo {
+  name: string;
+  address: string;
+  ssm: string;
+  phone?: string;
+}
+
 export interface BackupData {
   version: string;
   exportedAt: string;
@@ -61,4 +91,6 @@ export interface BackupData {
   cases: CaseItem[];
   notes: NoteItem[];
   appointments?: AppointmentItem[];
+  accounting?: AccountingEntry[];
+  companyInfo?: CompanyInfo;
 }

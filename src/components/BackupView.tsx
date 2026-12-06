@@ -18,7 +18,7 @@ import {
   Table2,
   Loader2,
 } from 'lucide-react';
-import type { SavedClient, CaseItem, NoteItem, AppointmentItem, BackupData, AppLanguage } from '../types';
+import type { SavedClient, CaseItem, NoteItem, AppointmentItem, BackupData, AppLanguage, AccountingEntry, CompanyInfo } from '../types';
 import LanguageToggle from './LanguageToggle';
 import {
   parseSqliteDatabaseBytes,
@@ -33,6 +33,8 @@ interface BackupViewProps {
   cases: CaseItem[];
   notes: NoteItem[];
   appointments?: AppointmentItem[];
+  accounting?: AccountingEntry[];
+  companyInfo?: CompanyInfo;
   mainUserId: string | null;
   onRestoreData: (backup: BackupData, mode: 'overwrite' | 'merge') => void;
   onClearAllData?: () => void;
@@ -46,6 +48,8 @@ export default function BackupView({
   cases,
   notes,
   appointments = [],
+  accounting = [],
+  companyInfo,
   mainUserId,
   onRestoreData,
   onClearAllData,
@@ -78,7 +82,9 @@ export default function BackupView({
     mainUserId,
     cases,
     notes,
-    appointments
+    appointments,
+    accounting,
+    companyInfo,
   });
   const dataSizeBytes = new Blob([jsonString]).size;
   const dataSizeKB = (dataSizeBytes / 1024).toFixed(1);
@@ -109,7 +115,9 @@ export default function BackupView({
       mainUserId,
       cases,
       notes,
-      appointments
+      appointments,
+      accounting,
+      companyInfo,
     };
   };
 
@@ -156,13 +164,16 @@ export default function BackupView({
       cases: Array.isArray(parsed.cases) ? parsed.cases : [],
       notes: Array.isArray(parsed.notes) ? parsed.notes : [],
       appointments: Array.isArray(parsed.appointments) ? parsed.appointments : [],
+      accounting: Array.isArray(parsed.accounting) ? parsed.accounting : [],
+      companyInfo: parsed.companyInfo && typeof parsed.companyInfo === 'object' ? parsed.companyInfo : undefined,
     };
 
     if (
       normalized.clients.length === 0 &&
       normalized.cases.length === 0 &&
       normalized.notes.length === 0 &&
-      (normalized.appointments?.length || 0) === 0
+      (normalized.appointments?.length || 0) === 0 &&
+      (normalized.accounting?.length || 0) === 0
     ) {
       throw new Error(lang === 'zh' ? '备份文件中没有可恢复的数据' : 'No data found in backup file');
     }
@@ -267,6 +278,8 @@ export default function BackupView({
       cases: restoreMode === 'overwrite' ? [] : cases,
       notes: restoreMode === 'overwrite' ? [] : notes,
       appointments: restoreMode === 'overwrite' ? [] : appointments,
+      accounting: restoreMode === 'overwrite' ? [] : accounting,
+      companyInfo: restoreMode === 'overwrite' ? undefined : companyInfo,
     };
 
     onRestoreData(payload, restoreMode);

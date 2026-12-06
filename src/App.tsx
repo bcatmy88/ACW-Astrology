@@ -50,12 +50,14 @@ import {
   ZoomOut,
   RotateCcw,
   FolderKanban,
-  SquarePen
+  SquarePen,
+  CircleDollarSign,
+  Wallet
 } from 'lucide-react';
 import * as Astronomy from 'astronomy-engine';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import type { SavedClient, CaseItem, NoteItem, AppointmentItem, BackupData, AppLanguage } from './types';
+import type { SavedClient, CaseItem, NoteItem, AppointmentItem, BackupData, AppLanguage, AccountingEntry, CompanyInfo, CaseRepeat } from './types';
 import { COUNTRY_CODES, parsePhoneNumber, combinePhoneNumber, buildWhatsAppUrl } from './utils/phoneUtils';
 import { calculatePillarShenSha, type BaziPillarsContext, type ShenShaItem } from './utils/baziShenSha';
 import { 
@@ -76,6 +78,7 @@ import NotificationModal from './components/NotificationModal';
 import PdfShareModal from './components/PdfShareModal';
 import LuopanView from './components/LuopanView';
 import FormulaEngineView from './components/FormulaEngineView';
+import AccountingView from './components/AccountingView';
 
 // --- Types ---
 interface BaziData {
@@ -650,7 +653,12 @@ function DestinyCard({ client, onReplace }: { client: SavedClient, onReplace: ()
 
 // --- Main App ---
 export default function App() {
-  const [view, setView] = useState<'list' | 'form' | 'analyze' | 'cases' | 'notes' | 'backup' | 'appointments' | 'settings' | 'luopan' | 'formula'>('list');
+  const [view, setView] = useState<'list' | 'form' | 'analyze' | 'cases' | 'notes' | 'backup' | 'appointments' | 'settings' | 'luopan' | 'formula' | 'accounting'>('list');
+  const [analyzeReturnView, setAnalyzeReturnView] = useState<'list' | 'formula' | 'appointments' | 'cases'>('list');
+  const returnScrollYRef = useRef<number>(0);
+  const [formulaExpandedId, setFormulaExpandedId] = useState<string | null>(null);
+  const [formulaSelectedYear, setFormulaSelectedYear] = useState<number>(() => new Date().getFullYear());
+  const [formulaSelectedMonth, setFormulaSelectedMonth] = useState<number>(() => new Date().getMonth() + 1);
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleClientCount, setVisibleClientCount] = useState(60);
   const [mainUserPickerQuery, setMainUserPickerQuery] = useState('');
@@ -658,6 +666,15 @@ export default function App() {
   const [cases, setCases] = useState<CaseItem[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
+  const [accountingEntries, setAccountingEntries] = useState<AccountingEntry[]>([]);
+  const [companyInfo, setCompanyInfo] = useState<CompanyInfo>(() => {
+    try {
+      const raw = localStorage.getItem('archan_wang_company_info');
+      return raw ? JSON.parse(raw) : { name: '', address: '', ssm: '', phone: '' };
+    } catch {
+      return { name: '', address: '', ssm: '', phone: '' };
+    }
+  });
 
   // Profile avatar and name for Notes view
   const [profileAvatar, setProfileAvatar] = useState<string>(() => {
@@ -679,6 +696,15 @@ export default function App() {
   const handleSaveProfileName = (name: string) => {
     setProfileName(name);
     localStorage.setItem('archan_wang_profile_name', name);
+  };
+
+  const handleSaveCompanyInfo = (info: CompanyInfo) => {
+    setCompanyInfo(info);
+    try {
+      localStorage.setItem('archan_wang_company_info', JSON.stringify(info));
+    } catch (e) {
+      console.error('Failed to persist company info', e);
+    }
   };
 
   // Custom Logo for Destiny PDF Reports and Sharing
@@ -961,8 +987,9 @@ export default function App() {
 
   const [sharingClient, setSharingClient] = useState<SavedClient | null>(null);
 
-  // Dynamic Profile Generation States (On-Demand Computing & Memory Optimization)
+  // Dynamic Profile / Engine Loading States
   const [isGeneratingProfile, setIsGeneratingProfile] = useState(false);
+  const [loadingModalMode, setLoadingModalMode] = useState<'profile' | 'formula'>('profile');
   const [profileProgress, setProfileProgress] = useState(0);
   const [profileStepText, setProfileStepText] = useState('');
   const [targetLoadingClient, setTargetLoadingClient] = useState<SavedClient | null>(null);
@@ -983,6 +1010,7 @@ export default function App() {
     const savedCases = localStorage.getItem('archan_wang_cases');
     const savedNotes = localStorage.getItem('archan_wang_notes');
     const savedAppointments = localStorage.getItem('archan_wang_appointments');
+    const savedAccounting = localStorage.getItem('archan_wang_accounting');
 
     if (saved) {
       try {
@@ -1017,6 +1045,14 @@ export default function App() {
         console.error("Error parsing appointments", e);
       }
     }
+
+    if (savedAccounting) {
+      try {
+        setAccountingEntries(JSON.parse(savedAccounting));
+      } catch (e) {
+        console.error("Error parsing accounting", e);
+      }
+    }
   }, []);
 
   const saveToLocalStorage = (updatedClients: SavedClient[]) => {
@@ -1024,12 +1060,57 @@ export default function App() {
     setSavedClients(updatedClients);
   };
 
+  const computeNextCaseDate = (baseDateStr: string, repeat: CaseRepeat): string => {
+    const parts = (baseDateStr || todayStr).split('-').map(Number);
+    const dt = new Date(parts[0] || new Date().getFullYear(), (parts[1] || 1) - 1, parts[2] || 1);
+    if (repeat === 'daily') {
+      dt.setDate(dt.getDate() + 1);
+    } else if (repeat === 'monthly') {
+      const targetDay = dt.getDate();
+      dt.setDate(1);
+      dt.setMonth(dt.getMonth() + 1);
+      const maxDay = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
+      dt.setDate(Math.min(targetDay, maxDay));
+    } else if (repeat === 'yearly') {
+      dt.setFullYear(dt.getFullYear() + 1);
+    }
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+
   const handleSaveCase = (caseItem: CaseItem) => {
     setCases(prev => {
-      const exists = prev.some(c => c.id === caseItem.id);
-      const updated = exists 
+      const existing = prev.find(c => c.id === caseItem.id);
+      const exists = Boolean(existing);
+      let updated = exists
         ? prev.map(c => c.id === caseItem.id ? caseItem : c)
         : [caseItem, ...prev];
+
+      // 可重复个案：从非圆满状态标记为已圆满时，自动生成下一期个案
+      if (
+        existing &&
+        existing.status !== 'Settled' &&
+        caseItem.status === 'Settled' &&
+        caseItem.repeat &&
+        caseItem.repeat !== 'none'
+      ) {
+        const now = Date.now();
+        const nextCase: CaseItem = {
+          id: crypto.randomUUID(),
+          title: caseItem.title,
+          clientId: caseItem.clientId,
+          description: caseItem.description,
+          status: 'Reviewing',
+          repeat: caseItem.repeat,
+          dueDate: computeNextCaseDate(caseItem.dueDate || todayStr, caseItem.repeat),
+          createdAt: now,
+          updatedAt: now,
+        };
+        updated = [nextCase, ...updated];
+      }
+
       localStorage.setItem('archan_wang_cases', JSON.stringify(updated));
       return updated;
     });
@@ -1039,6 +1120,25 @@ export default function App() {
     setCases(prev => {
       const updated = prev.filter(c => c.id !== caseId);
       localStorage.setItem('archan_wang_cases', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  const handleSaveAccountingEntry = (entry: AccountingEntry) => {
+    setAccountingEntries(prev => {
+      const exists = prev.some(e => e.id === entry.id);
+      const updated = exists
+        ? prev.map(e => (e.id === entry.id ? entry : e))
+        : [entry, ...prev];
+      localStorage.setItem('archan_wang_accounting', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  const handleDeleteAccountingEntry = (id: string) => {
+    setAccountingEntries(prev => {
+      const updated = prev.filter(e => e.id !== id);
+      localStorage.setItem('archan_wang_accounting', JSON.stringify(updated));
       return updated;
     });
   };
@@ -1087,18 +1187,25 @@ export default function App() {
       const newCases = backup.cases || [];
       const newNotes = backup.notes || [];
       const newAppointments = backup.appointments || [];
+      const newAccounting = backup.accounting || [];
       const newMainId = backup.mainUserId || null;
 
       setSavedClients(newClients);
       setCases(newCases);
       setNotes(newNotes);
       setAppointments(newAppointments);
+      setAccountingEntries(newAccounting);
       setMainUserId(newMainId);
 
       localStorage.setItem('archan_wang_clients', JSON.stringify(newClients));
       localStorage.setItem('archan_wang_cases', JSON.stringify(newCases));
       localStorage.setItem('archan_wang_notes', JSON.stringify(newNotes));
       localStorage.setItem('archan_wang_appointments', JSON.stringify(newAppointments));
+      localStorage.setItem('archan_wang_accounting', JSON.stringify(newAccounting));
+      if (backup.companyInfo) {
+        setCompanyInfo(backup.companyInfo);
+        localStorage.setItem('archan_wang_company_info', JSON.stringify(backup.companyInfo));
+      }
       if (newMainId) {
         localStorage.setItem('archan_wang_main_user_id', newMainId);
       } else {
@@ -1140,6 +1247,17 @@ export default function App() {
         localStorage.setItem('archan_wang_appointments', JSON.stringify(merged));
         return merged;
       });
+
+      if (backup.accounting && backup.accounting.length > 0) {
+        setAccountingEntries(prevAcc => {
+          const accMap = new Map<string, AccountingEntry>();
+          prevAcc.forEach(a => accMap.set(a.id, a));
+          backup.accounting!.forEach(a => accMap.set(a.id, a));
+          const merged = Array.from(accMap.values());
+          localStorage.setItem('archan_wang_accounting', JSON.stringify(merged));
+          return merged;
+        });
+      }
     }
   };
 
@@ -1148,11 +1266,13 @@ export default function App() {
     setCases([]);
     setNotes([]);
     setAppointments([]);
+    setAccountingEntries([]);
     setMainUserId(null);
     localStorage.removeItem('archan_wang_clients');
     localStorage.removeItem('archan_wang_cases');
     localStorage.removeItem('archan_wang_notes');
     localStorage.removeItem('archan_wang_appointments');
+    localStorage.removeItem('archan_wang_accounting');
     localStorage.removeItem('archan_wang_main_user_id');
   };
 
@@ -1217,6 +1337,7 @@ export default function App() {
     setEditingClientId(null);
 
     // On-demand destiny generation with loading bar
+    setLoadingModalMode('profile');
     setIsGeneratingProfile(true);
     setTargetLoadingClient(targetClient!);
     setProfileProgress(15);
@@ -1240,6 +1361,7 @@ export default function App() {
 
     await new Promise(r => setTimeout(r, 300));
     setCurrentAnalysisClientId(targetClient!.id);
+    setAnalyzeReturnView('list');
     setView('analyze');
     setIsGeneratingProfile(false);
     setTargetLoadingClient(null);
@@ -1251,8 +1373,52 @@ export default function App() {
     saveToLocalStorage(updated);
   };
 
-  const loadClient = async (client: SavedClient) => {
+  const openFormulaView = async () => {
+    setLoadingModalMode('formula');
+    setTargetLoadingClient(null);
+    setProfileProgress(20);
+    setProfileStepText(lang === 'zh' ? '正在初始化大数据筛选引擎...' : 'Initializing analytics engine...');
+    setIsGeneratingProfile(true);
+
+    requestAnimationFrame(() => {
+      setIsSideMenuOpen(false);
+    });
+
+    await new Promise(r => setTimeout(r, 260));
+    setProfileProgress(55);
+    setProfileStepText(lang === 'zh' ? '正在加载全部档案与方程式矩阵...' : 'Loading archives & formula matrix...');
+
+    await new Promise(r => setTimeout(r, 120));
+    setView('formula');
+
+    await new Promise(r => setTimeout(r, 180));
+    setProfileProgress(92);
+    setProfileStepText(lang === 'zh' ? '正在汇总分布与客户匹配结果...' : 'Aggregating match results...');
+
+    await new Promise(r => setTimeout(r, 180));
+    setProfileProgress(100);
+    setProfileStepText(lang === 'zh' ? '大数据分析准备完成！' : 'Ready!');
+
+    await new Promise(r => setTimeout(r, 160));
+    setIsGeneratingProfile(false);
+  };
+
+  const loadClient = async (
+    client: SavedClient,
+    returnTo?: 'list' | 'formula' | 'appointments' | 'cases'
+  ) => {
+    const resolvedReturn: 'list' | 'formula' | 'appointments' | 'cases' =
+      returnTo ||
+      (view === 'formula'
+        ? 'formula'
+        : view === 'appointments'
+          ? 'appointments'
+          : view === 'cases'
+            ? 'cases'
+            : 'list');
+    returnScrollYRef.current = window.scrollY;
     // On-demand async destiny profile loading with progress bar
+    setLoadingModalMode('profile');
     setIsGeneratingProfile(true);
     setTargetLoadingClient(client);
     setProfileProgress(15);
@@ -1300,6 +1466,7 @@ export default function App() {
     setProfileStepText(lang === 'zh' ? '命盘档案生成完成！' : 'Profile generated successfully!');
 
     await new Promise(r => setTimeout(r, 300));
+    setAnalyzeReturnView(resolvedReturn);
     setView('analyze');
     setIsGeneratingProfile(false);
     setTargetLoadingClient(null);
@@ -2024,7 +2191,7 @@ export default function App() {
                   <LanguageToggle lang={lang} onToggle={handleSetLang} />
                 </div>
                 
-                <nav className="flex flex-col gap-1.5">
+                <nav className="flex flex-col gap-1.5 flex-1 overflow-y-auto pr-0.5">
                   <button
                     onClick={() => {
                       setView('list');
@@ -2050,10 +2217,7 @@ export default function App() {
                   </button>
 
                   <button
-                    onClick={() => {
-                      setView('formula');
-                      setIsSideMenuOpen(false);
-                    }}
+                    onClick={openFormulaView}
                     className={cn(
                       "flex items-center justify-between px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] cursor-pointer",
                       view === 'formula' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
@@ -2062,6 +2226,22 @@ export default function App() {
                     <div className="flex items-center gap-3">
                       <FolderKanban className="w-[18px] h-[18px] shrink-0" />
                       <span>大数据</span>
+                    </div>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setView('accounting');
+                      setIsSideMenuOpen(false);
+                    }}
+                    className={cn(
+                      "flex items-center justify-between px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] cursor-pointer",
+                      view === 'accounting' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
+                    )}
+                  >
+                    <div className="flex items-center gap-3">
+                      <Wallet className="w-[18px] h-[18px] shrink-0" />
+                      <span>{lang === 'zh' ? '记账' : 'Accounts'}</span>
                     </div>
                   </button>
 
@@ -2257,23 +2437,64 @@ export default function App() {
             {/* MAIN USER DASHBOARD */}
             {!mainUser || !mainUserDashboardData ? (
               <div className="flex flex-col items-center">
-                <div className="w-full max-w-[320px] bg-zinc-900/40 border border-zinc-800 border-dashed p-4 rounded-xl flex flex-col items-center justify-center gap-2 text-center">
-                  <div className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-600">
-                    <User className="w-4 h-4" />
+                <div className="w-full max-w-[440px] bg-zinc-900/40 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
+                  <div className="p-4 flex flex-col items-center justify-center gap-2 text-center">
+                    <div className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-600">
+                      <User className="w-4 h-4" />
+                    </div>
+                    <p className="text-xs font-bold text-zinc-400">尚未设置个人主页</p>
+                    
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        setMainUserPickerQuery('');
+                        setShowMainUserPicker(true);
+                      }}
+                      className="w-full max-w-[260px] mt-1 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:brightness-110 active:scale-[0.98] text-zinc-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all"
+                    >
+                      <User className="w-4 h-4 text-zinc-950 shrink-0" />
+                      <span>从已有档案选择</span>
+                    </button>
                   </div>
-                  <p className="text-xs font-bold text-zinc-400">尚未设置个人主页</p>
-                  
-                  <button 
-                    type="button"
-                    onClick={() => {
-                      setMainUserPickerQuery('');
-                      setShowMainUserPicker(true);
-                    }}
-                    className="w-full mt-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:brightness-110 active:scale-[0.98] text-zinc-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all"
-                  >
-                    <User className="w-4 h-4 text-zinc-950 shrink-0" />
-                    <span>从已有档案选择</span>
-                  </button>
+
+                  {/* Connected 4-Button Bar (No Horizontal Gaps) */}
+                  <div className="grid grid-cols-4 gap-0 border-t border-zinc-800">
+                    <button
+                      type="button"
+                      onClick={openFormulaView}
+                      className="py-3.5 sm:py-4 px-1.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-[13px] sm:text-sm font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer active:bg-zinc-800 transition-colors border-r border-zinc-800"
+                    >
+                      <FolderKanban className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-violet-400 shrink-0" />
+                      <span>{lang === 'zh' ? '大数据' : 'Data'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setView('accounting')}
+                      className="py-3.5 sm:py-4 px-1.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-[13px] sm:text-sm font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer active:bg-zinc-800 transition-colors border-r border-zinc-800"
+                    >
+                      <CircleDollarSign className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-emerald-400 shrink-0" />
+                      <span>{lang === 'zh' ? '记账' : 'Accounts'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setView('appointments')}
+                      className="py-3.5 sm:py-4 px-1.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-[13px] sm:text-sm font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer active:bg-zinc-800 transition-colors border-r border-zinc-800"
+                    >
+                      <CalendarDays className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-amber-400 shrink-0" />
+                      <span>{lang === 'zh' ? '预约' : 'Bookings'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setView('cases')}
+                      className="py-3.5 sm:py-4 px-1.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-[13px] sm:text-sm font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer active:bg-zinc-800 transition-colors"
+                    >
+                      <ClipboardList className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-sky-400 shrink-0" />
+                      <span>{lang === 'zh' ? '个案' : 'Cases'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* PIKER MODAL */}
@@ -2342,10 +2563,11 @@ export default function App() {
               const { mBazi, currentBazi, coreNumber, numYear, numMonth, numDay } = mainUserDashboardData;
               return (
                 <div className="flex flex-col items-center">
-                  <div className="w-full max-w-[440px] bg-gradient-to-br from-zinc-900 to-zinc-950 border border-zinc-800 p-4 rounded-2xl shadow-xl flex flex-col gap-3.5 relative overflow-hidden group">
-                    <div className="absolute top-0 right-0 p-2 opacity-5 pointer-events-none group-hover:opacity-10 transition-opacity">
-                    <Sparkles className="w-16 h-16 text-gold" />
-                  </div>
+                  <div className="w-full max-w-[440px] bg-gradient-to-br from-zinc-900 to-zinc-950 border border-zinc-800 rounded-2xl shadow-xl flex flex-col overflow-hidden group">
+                    <div className="p-4 flex flex-col gap-3.5 relative">
+                      <div className="absolute top-0 right-0 p-2 opacity-5 pointer-events-none group-hover:opacity-10 transition-opacity">
+                        <Sparkles className="w-16 h-16 text-gold" />
+                      </div>
                   
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
@@ -2460,10 +2682,50 @@ export default function App() {
                         </div>
                     </div>
                   </div>
+                    </div>
+
+                    {/* Connected 4-Button Bar Directly Below Column Row (No Horizontal Gaps) */}
+                    <div className="grid grid-cols-4 gap-0 border-t border-zinc-800">
+                      <button
+                        type="button"
+                        onClick={openFormulaView}
+                        className="py-3.5 sm:py-4 px-1.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-[13px] sm:text-sm font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer active:bg-zinc-800 transition-colors border-r border-zinc-800"
+                      >
+                        <FolderKanban className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-violet-400 shrink-0" />
+                        <span>{lang === 'zh' ? '大数据' : 'Data'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setView('accounting')}
+                        className="py-3.5 sm:py-4 px-1.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-[13px] sm:text-sm font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer active:bg-zinc-800 transition-colors border-r border-zinc-800"
+                      >
+                        <CircleDollarSign className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-emerald-400 shrink-0" />
+                        <span>{lang === 'zh' ? '记账' : 'Accounts'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setView('appointments')}
+                        className="py-3.5 sm:py-4 px-1.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-[13px] sm:text-sm font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer active:bg-zinc-800 transition-colors border-r border-zinc-800"
+                      >
+                        <CalendarDays className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-amber-400 shrink-0" />
+                        <span>{lang === 'zh' ? '预约' : 'Bookings'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setView('cases')}
+                        className="py-3.5 sm:py-4 px-1.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-[13px] sm:text-sm font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer active:bg-zinc-800 transition-colors"
+                      >
+                        <ClipboardList className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-sky-400 shrink-0" />
+                        <span>{lang === 'zh' ? '个案' : 'Cases'}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            );
-          })()}
+              );
+            })()}
 
             <div className="relative">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-zinc-400 pointer-events-none" />
@@ -2735,14 +2997,27 @@ export default function App() {
             >
               <button 
                 onClick={() => {
+                  const targetView = analyzeReturnView;
+                  const targetScroll = returnScrollYRef.current;
                   setCurrentAnalysisClientId(null);
-                  setView('list');
+                  setView(targetView);
+                  requestAnimationFrame(() => {
+                    window.scrollTo({ top: targetScroll, behavior: 'auto' });
+                  });
                 }}
                 className="h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center gap-1 text-xs sm:text-sm font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
               >
                 <ChevronLeft className="w-4 h-4 text-zinc-400 shrink-0" />
                 <span className="whitespace-nowrap">{lang === 'zh' ? '返回' : 'Back'}</span>
-                <span className="hidden sm:inline whitespace-nowrap">{lang === 'zh' ? '列表' : ''}</span>
+                <span className="hidden sm:inline whitespace-nowrap">
+                  {analyzeReturnView === 'formula'
+                    ? (lang === 'zh' ? '大数据' : '')
+                    : analyzeReturnView === 'appointments'
+                      ? (lang === 'zh' ? '预约' : '')
+                      : analyzeReturnView === 'cases'
+                        ? (lang === 'zh' ? '个案' : '')
+                        : (lang === 'zh' ? '列表' : '')}
+                </span>
               </button>
               <div className="flex items-center gap-1.5 sm:gap-2 shrink min-w-0 flex-nowrap">
                 <div className="flex items-center gap-1 sm:gap-1.5 bg-zinc-900 border border-zinc-800 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl h-9 sm:h-10 shrink min-w-0 max-w-[140px] min-[380px]:max-w-[180px] sm:max-w-[280px] md:max-w-[360px] flex-nowrap overflow-hidden">
@@ -5241,7 +5516,7 @@ export default function App() {
           onSaveAppointment={handleSaveAppointment}
           onDeleteAppointment={handleDeleteAppointment}
           onOpenMenu={() => setIsSideMenuOpen(true)}
-          onInspectClientBazi={(client) => loadClient(client)}
+          onInspectClientBazi={(client) => loadClient(client, 'appointments')}
           lang={lang}
           onToggleLang={handleSetLang}
           cases={cases}
@@ -5258,7 +5533,7 @@ export default function App() {
           onSaveCase={handleSaveCase}
           onDeleteCase={handleDeleteCase}
           onOpenMenu={() => setIsSideMenuOpen(true)}
-          onInspectClientBazi={(client) => loadClient(client)}
+          onInspectClientBazi={(client) => loadClient(client, 'cases')}
           lang={lang}
           onToggleLang={handleSetLang}
           appointments={appointments}
@@ -5288,6 +5563,8 @@ export default function App() {
           cases={cases}
           notes={notes}
           appointments={appointments}
+          accounting={accountingEntries}
+          companyInfo={companyInfo}
           mainUserId={mainUserId}
           onRestoreData={handleRestoreData}
           onClearAllData={handleClearAllData}
@@ -5311,6 +5588,8 @@ export default function App() {
           onNavigateToNotes={() => setView('notes')}
           reportLogo={reportLogo}
           onSaveReportLogo={handleSaveReportLogo}
+          companyInfo={companyInfo}
+          onSaveCompanyInfo={handleSaveCompanyInfo}
         />
       )}
 
@@ -5328,7 +5607,30 @@ export default function App() {
         <FormulaEngineView
           savedClients={savedClients}
           onOpenMenu={() => setIsSideMenuOpen(true)}
-          onInspectClient={(client) => loadClient(client)}
+          onInspectClient={(client) => loadClient(client, 'formula')}
+          expandedFormulaId={formulaExpandedId}
+          onChangeExpandedFormulaId={setFormulaExpandedId}
+          selectedYear={formulaSelectedYear}
+          onChangeSelectedYear={setFormulaSelectedYear}
+          selectedMonth={formulaSelectedMonth}
+          onChangeSelectedMonth={setFormulaSelectedMonth}
+        />
+      )}
+
+      {/* VIEW: ACCOUNTING (记账) */}
+      {view === 'accounting' && (
+        <AccountingView
+          entries={accountingEntries}
+          savedClients={savedClients}
+          profileName={profileName}
+          companyInfo={companyInfo}
+          reportLogo={reportLogo}
+          onSaveEntry={handleSaveAccountingEntry}
+          onDeleteEntry={handleDeleteAccountingEntry}
+          onOpenMenu={() => setIsSideMenuOpen(true)}
+          onNavigateToSettings={() => setView('settings')}
+          lang={lang}
+          onToggleLang={handleSetLang}
         />
       )}
 
@@ -5362,7 +5664,7 @@ export default function App() {
 
       {/* DYNAMIC ON-DEMAND PROFILE GENERATION LOADING BAR */}
       {isGeneratingProfile && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-150">
           <div className="w-full max-w-sm bg-zinc-900 border border-zinc-700/80 rounded-2xl p-5 sm:p-6 shadow-2xl flex flex-col items-center gap-4 animate-in zoom-in-95 duration-150 text-center">
             {/* Glowing Golden Icon */}
             <div className="relative">
@@ -5375,17 +5677,23 @@ export default function App() {
             <div className="flex flex-col gap-1.5 items-center w-full">
               <div className="inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold whitespace-nowrap shrink-0">
                 <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="whitespace-nowrap shrink-0 leading-none">{lang === 'zh' ? '按需生成命盘' : 'On-Demand Generation'}</span>
+                <span className="whitespace-nowrap shrink-0 leading-none">
+                  {loadingModalMode === 'formula'
+                    ? (lang === 'zh' ? '大数据计算引擎' : 'Analytics Engine')
+                    : (lang === 'zh' ? '按需生成命盘' : 'On-Demand Generation')}
+                </span>
               </div>
               <h3 className="text-base sm:text-lg font-black text-white tracking-wide mt-1">
-                {targetLoadingClient?.name ? (
+                {loadingModalMode === 'formula' ? (
+                  <span>{lang === 'zh' ? '正在载入大数据分析' : 'Loading Analytics'}</span>
+                ) : targetLoadingClient?.name ? (
                   <span>{lang === 'zh' ? `正在生成【${targetLoadingClient.name}】命盘` : `Generating profile for ${targetLoadingClient.name}`}</span>
                 ) : (
                   <span>{lang === 'zh' ? '正在生成专属命盘' : 'Generating Destiny Profile'}</span>
                 )}
               </h3>
               <p className="text-xs text-gold font-medium min-h-[18px]">
-                {profileStepText || (lang === 'zh' ? '正在渲染排盘数据...' : 'Calculating destiny data...')}
+                {profileStepText || (lang === 'zh' ? '正在渲染数据...' : 'Calculating data...')}
               </p>
             </div>
 
@@ -5398,7 +5706,7 @@ export default function App() {
                 />
               </div>
               <div className="flex justify-between items-center text-[10px] text-zinc-400 font-mono px-0.5">
-                <span className="text-zinc-400">{lang === 'zh' ? '排盘引擎就绪' : 'Engine Ready'}</span>
+                <span className="text-zinc-400">{lang === 'zh' ? '引擎就绪' : 'Engine Ready'}</span>
                 <span className="text-gold font-bold">{profileProgress}%</span>
               </div>
             </div>
@@ -5406,9 +5714,13 @@ export default function App() {
             <div className="text-[11px] text-zinc-400 leading-relaxed bg-zinc-950/70 border border-zinc-800 rounded-xl px-3 py-2 text-left w-full">
               <span className="text-gold font-bold">{lang === 'zh' ? '提示：' : 'Note: '}</span>
               <span>
-                {lang === 'zh' 
-                  ? '采用实时按需计算，大幅释放手机后台内存占用，杜绝卡顿并提升运行速度。'
-                  : 'Computing on-demand to minimize device memory footprint and eliminate lag.'}
+                {loadingModalMode === 'formula'
+                  ? (lang === 'zh'
+                      ? '正在对全部客户档案执行八字、数字学与宫位批量演算，请稍候。'
+                      : 'Running batch destiny evaluation across saved archives.')
+                  : (lang === 'zh' 
+                      ? '采用实时按需计算，大幅释放手机后台内存占用，杜绝卡顿并提升运行速度。'
+                      : 'Computing on-demand to minimize device memory footprint and eliminate lag.')}
               </span>
             </div>
           </div>

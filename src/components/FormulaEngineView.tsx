@@ -54,12 +54,24 @@ interface FormulaEngineViewProps {
   savedClients: SavedClient[];
   onOpenMenu: () => void;
   onInspectClient: (client: SavedClient) => void;
+  expandedFormulaId?: string | null;
+  onChangeExpandedFormulaId?: (id: string | null) => void;
+  selectedYear?: number;
+  onChangeSelectedYear?: (year: number) => void;
+  selectedMonth?: number;
+  onChangeSelectedMonth?: (month: number) => void;
 }
 
 export default function FormulaEngineView({
   savedClients,
   onOpenMenu,
   onInspectClient,
+  expandedFormulaId,
+  onChangeExpandedFormulaId,
+  selectedYear,
+  onChangeSelectedYear,
+  selectedMonth,
+  onChangeSelectedMonth,
 }: FormulaEngineViewProps) {
   const [formulas, setFormulas] = useState<DestinyFormula[]>(() => {
     const initialized = localStorage.getItem(STORAGE_KEYS.INITIALIZED);
@@ -200,6 +212,12 @@ export default function FormulaEngineView({
         onDeleteFormula={handleDeleteFormula}
         onReorderFormulas={handleReorderFormulas}
         onInspectClient={onInspectClient}
+        expandedFormulaId={expandedFormulaId}
+        onChangeExpandedFormulaId={onChangeExpandedFormulaId}
+        selectedYear={selectedYear}
+        onChangeSelectedYear={onChangeSelectedYear}
+        selectedMonth={selectedMonth}
+        onChangeSelectedMonth={onChangeSelectedMonth}
       />
     </div>
   );

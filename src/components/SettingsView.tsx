@@ -13,9 +13,10 @@ import {
   Database,
   Calendar,
   Layers,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Building2
 } from 'lucide-react';
-import type { AppLanguage, AppointmentItem } from '../types';
+import type { AppLanguage, AppointmentItem, CompanyInfo } from '../types';
 import LanguageToggle from './LanguageToggle';
 
 interface SettingsViewProps {
@@ -30,6 +31,8 @@ interface SettingsViewProps {
   onNavigateToNotes?: () => void;
   reportLogo?: string;
   onSaveReportLogo?: (logo: string) => void;
+  companyInfo?: CompanyInfo;
+  onSaveCompanyInfo?: (info: CompanyInfo) => void;
 }
 
 // Compress / prepare uploaded logo as transparent PNG (max 600px)
@@ -116,9 +119,15 @@ export default function SettingsView({
   onSaveProfileName,
   onNavigateToNotes,
   reportLogo = '',
-  onSaveReportLogo
+  onSaveReportLogo,
+  companyInfo,
+  onSaveCompanyInfo,
 }: SettingsViewProps) {
   const [nameInput, setNameInput] = useState(profileName || '');
+  const [companyNameInput, setCompanyNameInput] = useState(companyInfo?.name || '');
+  const [companySsmInput, setCompanySsmInput] = useState(companyInfo?.ssm || '');
+  const [companyAddressInput, setCompanyAddressInput] = useState(companyInfo?.address || '');
+  const [companyPhoneInput, setCompanyPhoneInput] = useState(companyInfo?.phone || '');
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
@@ -185,6 +194,21 @@ export default function SettingsView({
     const trimmed = nameInput.trim();
     onSaveProfileName(trimmed);
     triggerSuccess(lang === 'zh' ? '作者名称已保存' : 'Author name saved');
+  };
+
+  const handleSaveCompany = () => {
+    const payload: CompanyInfo = {
+      name: companyNameInput.trim(),
+      ssm: companySsmInput.trim(),
+      address: companyAddressInput.trim(),
+      phone: companyPhoneInput.trim(),
+    };
+    if (onSaveCompanyInfo) {
+      onSaveCompanyInfo(payload);
+    } else {
+      localStorage.setItem('archan_wang_company_info', JSON.stringify(payload));
+    }
+    triggerSuccess(lang === 'zh' ? '公司资料已保存，收据 PDF 将自动同步' : 'Company info saved');
   };
 
   const triggerSuccess = (msg: string) => {
@@ -475,6 +499,88 @@ export default function SettingsView({
                   <span>{lang === 'zh' ? '清除 LOGO' : 'Clear Logo'}</span>
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* SECTION: 公司资料 (收据 PDF 抬头) */}
+      <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 sm:p-6 flex flex-col gap-4 shadow-xl">
+        <div className="flex items-center gap-3 border-b border-zinc-800/80 pb-4">
+          <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+            <Building2 className="w-5 h-5" />
+          </div>
+          <div className="flex flex-col">
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              {lang === 'zh' ? '公司资料（收据 PDF 抬头）' : 'Company Info (Receipt PDF)'}
+            </h2>
+            <p className="text-xs text-zinc-400">
+              {lang === 'zh'
+                ? '设置公司名称、SSM 注册号及地址，记账开收据与导出 PDF 时将自动显示'
+                : 'Set company name, SSM no., and address for accounting PDF receipts'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-semibold text-zinc-300">
+              {lang === 'zh' ? '公司名字' : 'Company Name'}
+            </label>
+            <input
+              type="text"
+              value={companyNameInput}
+              onChange={(e) => setCompanyNameInput(e.target.value)}
+              placeholder={lang === 'zh' ? '例如：旺福堂文化中心 Sdn Bhd' : 'e.g. Company Sdn Bhd'}
+              className="w-full bg-zinc-950 border border-zinc-700 focus:border-gold px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-white outline-none transition-colors"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-semibold text-zinc-300">
+              {lang === 'zh' ? '公司 SSM 号码' : 'SSM Number'}
+            </label>
+            <input
+              type="text"
+              value={companySsmInput}
+              onChange={(e) => setCompanySsmInput(e.target.value)}
+              placeholder={lang === 'zh' ? '例如：202401012345 (123456-X)' : 'e.g. 202401012345'}
+              className="w-full bg-zinc-950 border border-zinc-700 focus:border-gold px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-mono text-white outline-none transition-colors"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <label className="text-xs font-semibold text-zinc-300">
+              {lang === 'zh' ? '公司地址' : 'Company Address'}
+            </label>
+            <textarea
+              rows={2}
+              value={companyAddressInput}
+              onChange={(e) => setCompanyAddressInput(e.target.value)}
+              placeholder={lang === 'zh' ? '例如：No. 18, Jalan Bukit Bintang, 55100 Kuala Lumpur' : 'Enter full company address'}
+              className="w-full bg-zinc-950 border border-zinc-700 focus:border-gold px-3.5 py-2 rounded-xl text-xs sm:text-sm text-white outline-none transition-colors resize-none"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <label className="text-xs font-semibold text-zinc-300">
+              {lang === 'zh' ? '公司电话（选填）' : 'Company Phone (Optional)'}
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={companyPhoneInput}
+                onChange={(e) => setCompanyPhoneInput(e.target.value)}
+                placeholder={lang === 'zh' ? '例如：+60 12-345 6789' : 'e.g. +60 12-345 6789'}
+                className="flex-1 bg-zinc-950 border border-zinc-700 focus:border-gold px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-mono text-white outline-none transition-colors"
+              />
+              <button
+                type="button"
+                onClick={handleSaveCompany}
+                className="px-5 py-2.5 bg-gradient-to-r from-yellow-600 to-yellow-500 hover:from-yellow-500 hover:to-yellow-400 text-zinc-950 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer shrink-0 active:scale-95 shadow-md whitespace-nowrap"
+              >
+                {lang === 'zh' ? '保存公司资料' : 'Save Company Info'}
+              </button>
             </div>
           </div>
         </div>

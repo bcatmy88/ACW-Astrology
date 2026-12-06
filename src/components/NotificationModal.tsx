@@ -532,6 +532,11 @@ export default function NotificationModal({
                             <span className="text-base sm:text-lg font-bold text-white truncate">
                               {item.title}
                             </span>
+                            {item.repeat && item.repeat !== 'none' && (
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/30 whitespace-nowrap shrink-0">
+                                {item.repeat === 'daily' ? '每日' : item.repeat === 'monthly' ? '每月' : '每年'}
+                              </span>
+                            )}
                             {client && (
                               <span className="text-xs sm:text-sm text-zinc-400 shrink-0 font-medium">
                                 ({client.name})

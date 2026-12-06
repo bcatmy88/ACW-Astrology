@@ -9,9 +9,10 @@ import {
   ChevronRight, 
   ExternalLink, 
   Layers, 
-  Sparkles 
+  Sparkles,
+  Repeat
 } from 'lucide-react';
-import type { SavedClient, CaseItem, CaseStatus, AppLanguage, AppointmentItem } from '../types';
+import type { SavedClient, CaseItem, CaseStatus, CaseRepeat, AppLanguage, AppointmentItem } from '../types';
 import LanguageToggle from './LanguageToggle';
 
 interface PendingCasesViewProps {
@@ -53,8 +54,8 @@ const STATUS_CONFIG: Record<CaseStatus, {
     dotColor: 'bg-sky-400'
   },
   Settled: {
-    labelZh: '已圆满',
-    labelEn: 'Settled',
+    labelZh: '已完成',
+    labelEn: 'Completed',
     badgeColor: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30',
     bgColor: 'hover:border-emerald-500/40',
     borderColor: 'border-emerald-500/30',
@@ -95,6 +96,13 @@ export default function PendingCasesView({
   const [formTitle, setFormTitle] = useState<string>('');
   const [formDescription, setFormDescription] = useState<string>('');
   const [formStatus, setFormStatus] = useState<CaseStatus>('Reviewing');
+  const [formRepeat, setFormRepeat] = useState<CaseRepeat>('none');
+  const [formDueDate, setFormDueDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   
   // Client selection picker in modal
   const [isChoosingClient, setIsChoosingClient] = useState(false);
@@ -139,10 +147,16 @@ export default function PendingCasesView({
   // Open editor for new case
   const handleOpenNewCase = () => {
     const defaultClient = savedClients[0]?.id || '';
+    const d = new Date();
+    const todayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     setFormClientId(defaultClient);
     setFormTitle('');
     setFormDescription('');
     setFormStatus('Reviewing');
+    setFormRepeat('none');
+    setFormDueDate(todayStr);
+    setFormError(null);
+    setConfirmDeleteId(null);
     setSelectedCase(null);
     setIsEditing(true);
     setIsChoosingClient(false);
@@ -150,11 +164,17 @@ export default function PendingCasesView({
 
   // Open editor for existing case
   const handleOpenCase = (item: CaseItem) => {
+    const d = new Date();
+    const todayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     setSelectedCase(item);
     setFormClientId(item.clientId);
     setFormTitle(item.title);
     setFormDescription(item.description);
     setFormStatus(item.status);
+    setFormRepeat(item.repeat || 'none');
+    setFormDueDate(item.dueDate || todayStr);
+    setFormError(null);
+    setConfirmDeleteId(null);
     setIsEditing(true);
     setIsChoosingClient(false);
   };
@@ -162,7 +182,7 @@ export default function PendingCasesView({
   // Submit case form
   const handleSave = () => {
     if (!formClientId) {
-      alert("请选人");
+      setFormError(lang === 'zh' ? '请先选客户' : 'Please select client');
       return;
     }
     const client = clientMap.get(formClientId);
@@ -175,6 +195,8 @@ export default function PendingCasesView({
       clientId: formClientId,
       description: formDescription,
       status: formStatus,
+      repeat: formRepeat,
+      dueDate: formRepeat !== 'none' ? formDueDate : (selectedCase?.dueDate || undefined),
       createdAt: selectedCase ? selectedCase.createdAt : now,
       updatedAt: now
     };
@@ -186,11 +208,14 @@ export default function PendingCasesView({
 
   // Delete case confirmation
   const handleDelete = (id: string) => {
-    if (confirm("删此案？")) {
-      onDeleteCase(id);
-      setIsEditing(false);
-      setSelectedCase(null);
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      return;
     }
+    onDeleteCase(id);
+    setConfirmDeleteId(null);
+    setIsEditing(false);
+    setSelectedCase(null);
   };
 
   // Filtered clients for the picker
@@ -237,6 +262,41 @@ export default function PendingCasesView({
           </button>
         </div>
       </header>
+
+      {/* TOP STATUS SUMMARY: 1 ROW 2 COLUMNS (审核中 / 进行中 / 已完成 / 已取消) */}
+      <div className="grid grid-cols-2 gap-2.5">
+        {(
+          [
+            { status: 'Reviewing' as CaseStatus, count: counts.reviewing, numColor: 'text-amber-400' },
+            { status: 'Executing' as CaseStatus, count: counts.executing, numColor: 'text-sky-400' },
+            { status: 'Settled' as CaseStatus, count: counts.settled, numColor: 'text-emerald-400' },
+            { status: 'Canceled' as CaseStatus, count: counts.canceled, numColor: 'text-zinc-300' },
+          ]
+        ).map(({ status, count, numColor }) => {
+          const cfg = STATUS_CONFIG[status];
+          const isSelected = activeStatusFilter === status;
+          return (
+            <button
+              key={status}
+              type="button"
+              onClick={() => setActiveStatusFilter(prev => (prev === status ? 'ALL' : status))}
+              className={`text-left bg-zinc-900/80 border rounded-2xl p-3.5 sm:p-4 flex flex-col gap-1 transition-all cursor-pointer active:scale-[0.98] ${
+                isSelected ? `${cfg.borderColor} ring-1 ring-gold/40 bg-zinc-900` : 'border-zinc-800 hover:border-zinc-700'
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${cfg.dotColor}`} />
+                <span className="text-xs font-semibold text-zinc-400 whitespace-nowrap">
+                  {lang === 'zh' ? cfg.labelZh : cfg.labelEn}
+                </span>
+              </div>
+              <span className={`text-lg sm:text-2xl font-black tabular-nums whitespace-nowrap ${numColor}`}>
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
       {/* FILTER TABS & SEARCH */}
       <div className="flex flex-col gap-2.5">
@@ -336,19 +396,31 @@ export default function PendingCasesView({
                       )}
                     </div>
 
-                    {/* 2. 个案种类与详情预览 */}
-                    <div className="flex items-center gap-2 flex-wrap text-xs">
-                      {/* 个案种类 */}
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gold/10 border border-gold/25 text-gold text-[11px] font-semibold">
+                    {/* 2. 个案种类与重复标签 */}
+                    <div className="flex items-center gap-1.5 text-xs min-w-0">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gold/10 border border-gold/25 text-gold text-[11px] font-semibold whitespace-nowrap shrink-0">
                         <Sparkles className="w-2.5 h-2.5 shrink-0" />
-                        <span className="truncate max-w-[150px] sm:max-w-[220px]">
+                        <span className="truncate max-w-[130px] sm:max-w-[200px]">
                           {item.title || (lang === 'zh' ? '常规个案' : 'General')}
                         </span>
                       </span>
 
-                      {item.description && (
-                        <span className="text-[11px] text-zinc-500 truncate max-w-[150px] sm:max-w-[240px]">
-                          {item.description}
+                      {item.repeat && item.repeat !== 'none' && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/30 text-sky-300 text-[10px] font-bold whitespace-nowrap shrink-0">
+                          <Repeat className="w-2.5 h-2.5 shrink-0" />
+                          <span>
+                            {item.repeat === 'daily'
+                              ? (lang === 'zh' ? '每日' : 'Daily')
+                              : item.repeat === 'monthly'
+                                ? (lang === 'zh' ? '每月' : 'Monthly')
+                                : (lang === 'zh' ? '每年' : 'Yearly')}
+                          </span>
+                        </span>
+                      )}
+
+                      {item.dueDate && item.repeat && item.repeat !== 'none' && (
+                        <span className="text-[10px] font-mono text-zinc-400 whitespace-nowrap shrink-0">
+                          {item.dueDate.slice(5)}
                         </span>
                       )}
                     </div>
@@ -560,14 +632,58 @@ export default function PendingCasesView({
                 </div>
               </div>
 
-              {/* 4. CASE DESCRIPTION */}
+              {/* 4. REPEAT CYCLE */}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[11px] font-bold text-zinc-300 flex items-center gap-1">
+                  <Repeat className="w-3 h-3 text-sky-400" />
+                  <span>{lang === 'zh' ? '重复' : 'Repeat'}</span>
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      ['none', lang === 'zh' ? '不重复' : 'None'],
+                      ['daily', lang === 'zh' ? '每日' : 'Daily'],
+                      ['monthly', lang === 'zh' ? '每月' : 'Monthly'],
+                      ['yearly', lang === 'zh' ? '每年' : 'Yearly'],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setFormRepeat(val)}
+                      className={`py-1.5 px-1 rounded-lg font-semibold text-[11px] whitespace-nowrap border transition-all cursor-pointer ${
+                        formRepeat === val
+                          ? 'bg-sky-500/20 border-sky-500/60 text-sky-300 font-bold'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {formRepeat !== 'none' && (
+                  <div className="flex items-center justify-between gap-2 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 mt-0.5">
+                    <span className="text-[11px] font-semibold text-zinc-400 whitespace-nowrap">
+                      {lang === 'zh' ? '日期' : 'Date'}
+                    </span>
+                    <input
+                      type="date"
+                      value={formDueDate}
+                      onChange={e => setFormDueDate(e.target.value)}
+                      className="bg-zinc-950 border border-zinc-800 rounded px-2 py-0.5 text-xs text-white font-mono focus:outline-none focus:border-gold/50"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* 5. CASE DESCRIPTION */}
               <div className="flex flex-col gap-1">
                 <label className="text-[11px] font-bold text-zinc-300 flex items-center gap-1">
                   <FileText className="w-3 h-3" />
                   {lang === 'zh' ? '详情' : 'Description'}
                 </label>
                 <textarea
-                  rows={4}
+                  rows={3}
                   value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value)}
                   placeholder="写详情"
@@ -575,19 +691,40 @@ export default function PendingCasesView({
                 />
               </div>
 
+              {formError && (
+                <div className="text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2.5 py-1.5">
+                  {formError}
+                </div>
+              )}
+
             </div>
 
             {/* Modal Footer */}
             <div className="p-3 border-t border-zinc-800 bg-zinc-900/60 flex items-center justify-between gap-2">
               {selectedCase ? (
-                <button
-                  type="button"
-                  onClick={() => handleDelete(selectedCase.id)}
-                  className="px-2.5 py-1.5 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>删除</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(selectedCase.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                      confirmDeleteId === selectedCase.id
+                        ? 'bg-rose-600 text-white'
+                        : 'text-rose-400 hover:text-rose-300 hover:bg-rose-500/10'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{confirmDeleteId === selectedCase.id ? '点确认' : '删除'}</span>
+                  </button>
+                  {confirmDeleteId === selectedCase.id && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="px-2 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 text-xs cursor-pointer whitespace-nowrap"
+                    >
+                      取消
+                    </button>
+                  )}
+                </div>
               ) : <div />}
 
               <div className="flex items-center gap-2">
@@ -597,14 +734,14 @@ export default function PendingCasesView({
                     setIsEditing(false);
                     setSelectedCase(null);
                   }}
-                  className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-semibold rounded-lg text-xs transition-colors"
+                  className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer"
                 >
                   取消
                 </button>
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="px-4 py-1.5 bg-gold hover:bg-yellow-400 text-zinc-950 font-bold rounded-lg text-xs transition-all shadow-sm active:scale-95"
+                  className="px-4 py-1.5 bg-gold hover:bg-yellow-400 text-zinc-950 font-bold rounded-lg text-xs transition-all shadow-sm active:scale-95 whitespace-nowrap cursor-pointer"
                 >
                   保存
                 </button>
