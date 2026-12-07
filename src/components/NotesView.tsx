@@ -388,345 +388,354 @@ export default function NotesView({
   };
 
   return (
-    <div className="max-w-[720px] mx-auto flex flex-col gap-4 pb-12">
+    <div className="max-w-[720px] md:max-w-[1440px] w-full mx-auto flex flex-col gap-4 pb-12">
       {/* HEADER */}
       <header 
-        className="sticky top-0 z-40 -mx-4 sm:-mx-8 px-4 sm:px-8 pt-12 sm:pt-12 pb-2.5 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between"
-        style={{ paddingTop: 'max(3rem, calc(env(safe-area-inset-top, 0px) + 0.75rem))' }}
+        className="sticky top-0 lg:static z-40 -mx-4 sm:-mx-8 lg:mx-0 px-4 sm:px-8 lg:px-0 app-safe-header pb-2.5 bg-zinc-950/90 lg:bg-transparent backdrop-blur-md lg:backdrop-blur-none border-b border-zinc-800/80 flex items-center justify-between"
       >
         <div className="flex items-center gap-2.5">
           <button 
             onClick={onOpenMenu}
-            className="p-1.5 hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-white transition-colors"
+            className="lg:hidden p-1.5 hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-white transition-colors cursor-pointer"
           >
             <Menu className="w-4 h-4" />
           </button>
           <div className="flex items-center gap-2">
-            <h1 className="text-sm sm:text-base font-bold text-white tracking-wide">
+            <h1 className="text-sm sm:text-base lg:text-xl font-bold text-white tracking-wide">
               {lang === 'zh' ? '随手笔记' : 'Notes'}
             </h1>
-            <span className="text-[10px] text-gold font-bold px-1.5 py-0.5 rounded bg-gold/10 border border-gold/30">
+            <span className="text-[10px] md:text-xs text-gold font-bold px-1.5 md:px-2 py-0.5 rounded bg-gold/10 border border-gold/30">
               {notes.length}
             </span>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {onToggleLang && <LanguageToggle lang={lang} onToggle={onToggleLang} />}
+          {onToggleLang && (
+            <div className="lg:hidden">
+              <LanguageToggle lang={lang} onToggle={onToggleLang} />
+            </div>
+          )}
           <button 
             onClick={handleOpenNewNote}
-            className="flex items-center gap-1 px-3 py-1.5 bg-gold hover:bg-yellow-400 text-zinc-950 font-bold rounded-lg text-xs transition-all active:scale-95 shadow-sm"
+            className="flex items-center gap-1.5 px-3 py-1.5 md:px-4 md:py-2 bg-gold hover:bg-yellow-400 text-zinc-950 font-bold rounded-lg md:rounded-xl text-xs md:text-sm transition-all active:scale-95 shadow-sm cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5 md:w-4 md:h-4" />
             <span>{lang === 'zh' ? '写心得' : 'Post'}</span>
           </button>
         </div>
       </header>
 
-      {/* COMPOSER TRIGGER */}
-      <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 flex flex-col gap-2.5 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-yellow-700 via-gold to-yellow-300 p-0.5 shadow-sm shrink-0 overflow-hidden">
-            {profileAvatar ? (
-              <img src={profileAvatar} alt="Profile" className="w-full h-full rounded-full object-cover bg-zinc-950" />
-            ) : (
-              <div className="w-full h-full rounded-full bg-zinc-950 flex items-center justify-center text-gold font-black text-xs">
-                王
+      {/* MODERN CRM 2-COLUMN WORKSPACE (Mobile: identical single vertical stack; Desktop: 4-col sticky composer/filter rail + 8-col reading feed) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+        {/* LEFT RAIL: COMPOSER + SEARCH + CATEGORIES */}
+        <div className="lg:col-span-4 lg:sticky lg:top-20 flex flex-col gap-3.5">
+          {/* COMPOSER TRIGGER */}
+          <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 md:p-4 flex flex-col gap-2.5 md:gap-3 shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 md:w-10 md:h-10 rounded-full bg-gradient-to-tr from-yellow-700 via-gold to-yellow-300 p-0.5 shadow-sm shrink-0 overflow-hidden">
+                {profileAvatar ? (
+                  <img src={profileAvatar} alt="Profile" className="w-full h-full rounded-full object-cover bg-zinc-950" />
+                ) : (
+                  <div className="w-full h-full rounded-full bg-zinc-950 flex items-center justify-center text-gold font-black text-xs">
+                    王
+                  </div>
+                )}
               </div>
-            )}
+              <button 
+                type="button"
+                onClick={handleOpenNewNote}
+                className="flex-1 text-left bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-zinc-400 hover:text-zinc-200 px-3.5 py-2 md:py-2.5 rounded-full text-xs md:text-sm cursor-pointer transition-all flex items-center justify-between min-w-0"
+              >
+                <span className="truncate pr-2 text-zinc-400">
+                  {lang === 'zh' ? '写笔记 / 心得...' : "Write a note..."}
+                </span>
+                <Edit3 className="w-3.5 h-3.5 md:w-4 md:h-4 text-gold shrink-0" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800/60 text-xs md:text-sm">
+              <button 
+                type="button"
+                onClick={() => {
+                  handleOpenNewNote();
+                  setTimeout(() => fileInputRef.current?.click(), 120);
+                }}
+                className="py-1.5 md:py-2.5 rounded-xl flex items-center justify-center gap-1.5 text-zinc-300 hover:text-white hover:bg-zinc-800/80 transition-all font-semibold cursor-pointer"
+              >
+                <ImageIcon className="w-4 h-4 text-emerald-400" />
+                <span>{lang === 'zh' ? '发照片' : 'Photos'}</span>
+              </button>
+
+              <button 
+                type="button"
+                onClick={handleOpenNewNote}
+                className="py-1.5 md:py-2.5 rounded-xl flex items-center justify-center gap-1.5 text-zinc-300 hover:text-white hover:bg-zinc-800/80 transition-all font-semibold cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-gold" />
+                <span>{lang === 'zh' ? '撰写笔记' : 'Write Note'}</span>
+              </button>
+            </div>
           </div>
-          <button 
-            type="button"
-            onClick={handleOpenNewNote}
-            className="flex-1 text-left bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-zinc-400 hover:text-zinc-200 px-3.5 py-2 rounded-full text-xs cursor-pointer transition-all flex items-center justify-between min-w-0"
-          >
-            <span className="truncate pr-2 text-zinc-400">
-              {lang === 'zh' ? '写笔记 / 心得...' : "Write a note..."}
-            </span>
-            <Edit3 className="w-3.5 h-3.5 text-gold shrink-0" />
-          </button>
-        </div>
 
-        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800/60 text-xs">
-          <button 
-            type="button"
-            onClick={() => {
-              handleOpenNewNote();
-              setTimeout(() => fileInputRef.current?.click(), 120);
-            }}
-            className="py-1.5 rounded-xl flex items-center justify-center gap-1.5 text-zinc-300 hover:text-white hover:bg-zinc-800/80 transition-all font-semibold"
-          >
-            <ImageIcon className="w-4 h-4 text-emerald-400" />
-            <span>{lang === 'zh' ? '发照片' : 'Photos'}</span>
-          </button>
+          {/* SEARCH BAR */}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 md:w-4 md:h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={lang === 'zh' ? '搜索动态笔记、关键词分类、心得内容...' : 'Search posts, keywords and content...'}
+              className="w-full pl-8 md:pl-9 pr-3 py-2 md:py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-xs md:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-gold/50 transition-colors"
+            />
+          </div>
 
-          <button 
-            type="button"
-            onClick={handleOpenNewNote}
-            className="py-1.5 rounded-xl flex items-center justify-center gap-1.5 text-zinc-300 hover:text-white hover:bg-zinc-800/80 transition-all font-semibold"
-          >
-            <Sparkles className="w-4 h-4 text-gold" />
-            <span>{lang === 'zh' ? '撰写笔记' : 'Write Note'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* SEARCH BAR */}
-      <div className="relative">
-        <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder={lang === 'zh' ? '搜索动态笔记、关键词分类、心得内容...' : 'Search posts, keywords and content...'}
-          className="w-full pl-8 pr-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-gold/50 transition-colors"
-        />
-      </div>
-
-      {/* KEYWORD CATEGORIES FILTER BAR */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar pt-0.5">
-        <button
-          type="button"
-          onClick={() => setSelectedCategory(null)}
-          className={`px-3 py-1 rounded-full text-xs font-bold shrink-0 transition-all flex items-center gap-1 cursor-pointer ${
-            selectedCategory === null
-              ? 'bg-gold text-zinc-950 shadow-sm'
-              : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
-          }`}
-        >
-          <span>{lang === 'zh' ? '全部' : 'All'}</span>
-          <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${selectedCategory === null ? 'bg-zinc-950/20 text-zinc-950 font-bold' : 'bg-zinc-800 text-zinc-400'}`}>
-            {notes.length}
-          </span>
-        </button>
-
-        {allCategories.map(cat => {
-          const count = notes.filter(n => (n.keywords || []).includes(cat)).length;
-          const isSelected = selectedCategory === cat;
-          return (
+          {/* KEYWORD CATEGORIES FILTER BAR */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar pt-0.5 lg:flex-wrap lg:overflow-visible lg:bg-zinc-900/50 lg:border lg:border-zinc-800/80 lg:rounded-2xl lg:p-3.5 lg:gap-2">
             <button
-              key={cat}
               type="button"
-              onClick={() => setSelectedCategory(isSelected ? null : cat)}
-              className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
-                isSelected
-                  ? 'bg-gold text-zinc-950 font-bold shadow-sm'
+              onClick={() => setSelectedCategory(null)}
+              className={`px-3 py-1 md:px-3.5 md:py-1.5 rounded-full text-xs md:text-sm font-bold shrink-0 transition-all flex items-center gap-1 cursor-pointer ${
+                selectedCategory === null
+                  ? 'bg-gold text-zinc-950 shadow-sm'
                   : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
               }`}
             >
-              <span>#{cat}</span>
-              {count > 0 && (
-                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${isSelected ? 'bg-zinc-950/20 text-zinc-950 font-bold' : 'bg-zinc-800 text-zinc-400'}`}>
-                  {count}
-                </span>
-              )}
+              <span>{lang === 'zh' ? '全部' : 'All'}</span>
+              <span className={`text-[10px] md:text-xs px-1.5 py-0.2 rounded-full font-mono ${selectedCategory === null ? 'bg-zinc-950/20 text-zinc-950 font-bold' : 'bg-zinc-800 text-zinc-400'}`}>
+                {notes.length}
+              </span>
             </button>
-          );
-        })}
-      </div>
 
-      {/* FILTER STATUS NOTIFICATION */}
-      {selectedCategory && (
-        <div className="flex items-center justify-between bg-gold/10 border border-gold/30 px-3 py-1.5 rounded-xl text-xs text-gold">
-          <div className="flex items-center gap-1.5 font-bold">
-            <Tag className="w-3.5 h-3.5" />
-            <span>{lang === 'zh' ? `当前关键词分类：#${selectedCategory}` : `Filtered by: #${selectedCategory}`}</span>
+            {allCategories.map(cat => {
+              const count = notes.filter(n => (n.keywords || []).includes(cat)).length;
+              const isSelected = selectedCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(isSelected ? null : cat)}
+                  className={`px-3 py-1 md:px-3.5 md:py-1.5 rounded-full text-xs md:text-sm font-semibold shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
+                    isSelected
+                      ? 'bg-gold text-zinc-950 font-bold shadow-sm'
+                      : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+                  }`}
+                >
+                  <span>#{cat}</span>
+                  {count > 0 && (
+                    <span className={`text-[10px] md:text-xs px-1.5 py-0.2 rounded-full font-mono ${isSelected ? 'bg-zinc-950/20 text-zinc-950 font-bold' : 'bg-zinc-800 text-zinc-400'}`}>
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-          <button
-            type="button"
-            onClick={() => setSelectedCategory(null)}
-            className="text-[11px] underline hover:text-white cursor-pointer"
-          >
-            {lang === 'zh' ? '清除分类' : 'Clear filter'}
-          </button>
-        </div>
-      )}
 
-      {/* NOTES LIST */}
-      <div className="flex flex-col gap-4 min-h-[300px]">
-        {filteredNotes.length === 0 ? (
-          <div className="bg-zinc-900/30 border border-zinc-800/60 rounded-2xl p-10 text-center flex flex-col items-center justify-center gap-2.5">
-            <BookOpen className="w-8 h-8 text-zinc-600" />
-            <p className="text-xs text-zinc-400 font-medium">
-              {selectedCategory 
-                ? (lang === 'zh' ? `暂无分类为“#${selectedCategory}”的笔记` : `No notes under #${selectedCategory}`)
-                : (lang === 'zh' ? '暂无笔记动态' : 'No posts yet')}
-            </p>
-            {selectedCategory && (
+          {/* FILTER STATUS NOTIFICATION */}
+          {selectedCategory && (
+            <div className="flex items-center justify-between bg-gold/10 border border-gold/30 px-3 py-1.5 md:px-4 md:py-2 rounded-xl text-xs md:text-sm text-gold">
+              <div className="flex items-center gap-1.5 font-bold">
+                <Tag className="w-3.5 h-3.5" />
+                <span>{lang === 'zh' ? `当前关键词分类：#${selectedCategory}` : `Filtered by: #${selectedCategory}`}</span>
+              </div>
               <button
+                type="button"
                 onClick={() => setSelectedCategory(null)}
-                className="text-xs text-gold underline hover:text-white mt-1 cursor-pointer"
+                className="text-[11px] md:text-xs underline hover:text-white cursor-pointer"
               >
-                {lang === 'zh' ? '查看全部笔记' : 'View all notes'}
+                {lang === 'zh' ? '清除分类' : 'Clear filter'}
               </button>
-            )}
-            {notes.length === 0 && (
-              <button
-                onClick={handleOpenNewNote}
-                className="mt-1 px-4 py-1.5 bg-gold/10 hover:bg-gold text-gold hover:text-zinc-950 font-bold rounded-xl text-xs transition-all border border-gold/30 active:scale-95"
-              >
-                {lang === 'zh' ? '发布第一条动态' : 'Create First Post'}
-              </button>
-            )}
-          </div>
-        ) : (
-          filteredNotes.map(item => {
-            const isExpanded = !!expandedNotes[item.id];
-            const isLong = item.content && item.content.length > 90;
+            </div>
+          )}
+        </div>
 
-            return (
-              <article
-                key={item.id}
-                className="bg-zinc-900/85 hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-700/80 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-2.5 transition-all duration-150 shadow-sm overflow-hidden w-full max-w-full min-w-0"
-              >
-                {/* 1. POST HEADER */}
-                <div className="flex items-start justify-between gap-2 min-w-0">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-yellow-700 via-gold to-yellow-300 p-0.5 shadow-sm shrink-0 overflow-hidden">
-                      {profileAvatar ? (
-                        <img src={profileAvatar} alt="Author" className="w-full h-full rounded-full object-cover bg-zinc-950" />
-                      ) : (
-                        <div className="w-full h-full rounded-full bg-zinc-950 flex items-center justify-center text-gold font-black text-xs">
-                          王
+        {/* RIGHT FEED WORKSPACE: CLEAN EDITORIAL NOTES LIST */}
+        <div className="lg:col-span-8 flex flex-col gap-4 min-h-[300px] min-w-0">
+          {filteredNotes.length === 0 ? (
+            <div className="bg-zinc-900/30 border border-zinc-800/60 rounded-2xl p-10 md:p-14 text-center flex flex-col items-center justify-center gap-2.5">
+              <BookOpen className="w-8 h-8 text-zinc-600" />
+              <p className="text-xs md:text-sm text-zinc-400 font-medium">
+                {selectedCategory 
+                  ? (lang === 'zh' ? `暂无分类为“#${selectedCategory}”的笔记` : `No notes under #${selectedCategory}`)
+                  : (lang === 'zh' ? '暂无笔记动态' : 'No posts yet')}
+              </p>
+              {selectedCategory && (
+                <button
+                  onClick={() => setSelectedCategory(null)}
+                  className="text-xs md:text-sm text-gold underline hover:text-white mt-1 cursor-pointer"
+                >
+                  {lang === 'zh' ? '查看全部笔记' : 'View all notes'}
+                </button>
+              )}
+              {notes.length === 0 && (
+                <button
+                  onClick={handleOpenNewNote}
+                  className="mt-1 px-4 py-1.5 md:px-5 md:py-2.5 bg-gold/10 hover:bg-gold text-gold hover:text-zinc-950 font-bold rounded-xl text-xs md:text-sm transition-all border border-gold/30 active:scale-95 cursor-pointer"
+                >
+                  {lang === 'zh' ? '发布第一条动态' : 'Create First Post'}
+                </button>
+              )}
+            </div>
+          ) : (
+            filteredNotes.map(item => {
+              const isExpanded = !!expandedNotes[item.id];
+              const isLong = item.content && item.content.length > 90;
+
+              return (
+                <article
+                  key={item.id}
+                  className="bg-zinc-900/85 hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-700/80 rounded-2xl p-3.5 sm:p-4 md:p-5 flex flex-col gap-2.5 md:gap-3 transition-all duration-150 shadow-sm overflow-hidden w-full max-w-full min-w-0"
+                >
+                  {/* 1. POST HEADER */}
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-yellow-700 via-gold to-yellow-300 p-0.5 shadow-sm shrink-0 overflow-hidden">
+                        {profileAvatar ? (
+                          <img src={profileAvatar} alt="Author" className="w-full h-full rounded-full object-cover bg-zinc-950" />
+                        ) : (
+                          <div className="w-full h-full rounded-full bg-zinc-950 flex items-center justify-center text-gold font-black text-xs">
+                            王
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs sm:text-sm font-bold text-white tracking-wide hover:underline cursor-pointer">
+                            {profileName || 'Archan Wang'}
+                          </span>
+                          <span className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-gold text-zinc-950" title="Verified">
+                            <Check className="w-2.5 h-2.5 stroke-[3]" />
+                          </span>
+                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-gold/10 text-gold border border-gold/25 font-semibold">
+                            {lang === 'zh' ? '随手心得' : 'Insight'}
+                          </span>
                         </div>
-                      )}
-                    </div>
 
-                    <div className="flex flex-col min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs sm:text-sm font-bold text-white tracking-wide hover:underline cursor-pointer">
-                          {profileName || 'Archan Wang'}
-                        </span>
-                        <span className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-gold text-zinc-950" title="Verified">
-                          <Check className="w-2.5 h-2.5 stroke-[3]" />
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-gold/10 text-gold border border-gold/25 font-semibold">
-                          {lang === 'zh' ? '随手心得' : 'Insight'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 font-medium pt-0.5">
-                        <span className="flex items-center gap-1">
-                          <CalendarIcon className="w-3 h-3 text-zinc-500" />
-                          {item.date}
-                        </span>
-                        <span>·</span>
-                        <span className="flex items-center gap-0.5 text-zinc-500">
-                          <Globe className="w-3 h-3 text-zinc-500" />
-                          {lang === 'zh' ? '公开' : 'Public'}
-                        </span>
+                        <div className="flex items-center gap-1.5 text-[11px] md:text-xs text-zinc-400 font-medium pt-0.5">
+                          <span className="flex items-center gap-1">
+                            <CalendarIcon className="w-3 h-3 text-zinc-500" />
+                            {item.date}
+                          </span>
+                          <span>·</span>
+                          <span className="flex items-center gap-0.5 text-zinc-500">
+                            <Globe className="w-3 h-3 text-zinc-500" />
+                            {lang === 'zh' ? '公开' : 'Public'}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Top Right Actions */}
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenNote(item)}
-                      title={lang === 'zh' ? '编辑笔记' : 'Edit note'}
-                      className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(item.id)}
-                      title={lang === 'zh' ? '删除笔记' : 'Delete note'}
-                      className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2. POST TITLE */}
-                {item.title && (
-                  <h2 
-                    onClick={() => handleOpenNote(item)}
-                    className="text-sm sm:text-base font-bold text-zinc-100 hover:text-gold transition-colors cursor-pointer flex items-center gap-1.5 break-all break-words [overflow-wrap:anywhere] min-w-0"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-gold shrink-0" />
-                    <span className="break-all break-words">{item.title}</span>
-                  </h2>
-                )}
-
-                {/* 3. KEYWORDS CATEGORY BADGES */}
-                {item.keywords && item.keywords.length > 0 && (
-                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                    {item.keywords.map(kw => (
+                    {/* Top Right Actions */}
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
-                        key={kw}
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedCategory(kw);
-                        }}
-                        className={`px-2 py-0.5 rounded-md text-[11px] font-medium flex items-center gap-1 transition-all cursor-pointer ${
-                          selectedCategory === kw
-                            ? 'bg-gold text-zinc-950 font-bold shadow-sm'
-                            : 'bg-gold/10 hover:bg-gold/20 text-gold border border-gold/30'
-                        }`}
-                        title={lang === 'zh' ? `点击筛选：#${kw}` : `Filter by: #${kw}`}
+                        onClick={() => handleOpenNote(item)}
+                        title={lang === 'zh' ? '编辑笔记' : 'Edit note'}
+                        className="p-1.5 md:p-2 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg md:rounded-xl transition-colors cursor-pointer"
                       >
-                        <span className="opacity-70 font-mono">#</span>
-                        <span>{kw}</span>
+                        <Edit3 className="w-3.5 h-3.5 md:w-4 md:h-4" />
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item.id)}
+                        title={lang === 'zh' ? '删除笔记' : 'Delete note'}
+                        className="p-1.5 md:p-2 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg md:rounded-xl transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                      </button>
+                    </div>
                   </div>
-                )}
 
-                {/* 4. POST BODY */}
-                {item.content && (
-                  <div className="text-xs sm:text-[13px] text-zinc-200 leading-relaxed whitespace-pre-line font-normal break-all break-words [overflow-wrap:anywhere] min-w-0 max-w-full overflow-hidden">
-                    {isLong && !isExpanded ? (
-                      <>
-                        <span className="break-all break-words [overflow-wrap:anywhere]">
-                          {item.content.slice(0, 90)}...
-                        </span>
+                  {/* 2. POST TITLE */}
+                  {item.title && (
+                    <h2 
+                      onClick={() => handleOpenNote(item)}
+                      className="text-sm sm:text-base md:text-lg font-bold text-zinc-100 hover:text-gold transition-colors cursor-pointer flex items-center gap-1.5 break-all break-words [overflow-wrap:anywhere] min-w-0"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 md:w-4 md:h-4 text-gold shrink-0" />
+                      <span className="break-all break-words">{item.title}</span>
+                    </h2>
+                  )}
+
+                  {/* 3. KEYWORDS CATEGORY BADGES */}
+                  {item.keywords && item.keywords.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                      {item.keywords.map(kw => (
                         <button
+                          key={kw}
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            toggleExpand(item.id);
+                            setSelectedCategory(kw);
                           }}
-                          className="ml-1.5 text-gold hover:underline font-semibold text-xs inline-block shrink-0 cursor-pointer"
+                          className={`px-2 py-0.5 md:px-2.5 md:py-1 rounded-md text-[11px] md:text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${
+                            selectedCategory === kw
+                              ? 'bg-gold text-zinc-950 font-bold shadow-sm'
+                              : 'bg-gold/10 hover:bg-gold/20 text-gold border border-gold/30'
+                          }`}
+                          title={lang === 'zh' ? `点击筛选：#${kw}` : `Filter by: #${kw}`}
                         >
-                          {lang === 'zh' ? '查看更多' : 'See more'}
+                          <span className="opacity-70 font-mono">#</span>
+                          <span>{kw}</span>
                         </button>
-                      </>
-                    ) : (
-                      <>
-                        <span className="break-all break-words [overflow-wrap:anywhere]">
-                          {item.content}
-                        </span>
-                        {isLong && (
+                      ))}
+                    </div>
+                  )}
+
+                  {/* 4. POST BODY */}
+                  {item.content && (
+                    <div className="text-xs sm:text-[13px] md:text-sm text-zinc-200 leading-relaxed whitespace-pre-line font-normal break-all break-words [overflow-wrap:anywhere] min-w-0 max-w-full overflow-hidden">
+                      {isLong && !isExpanded ? (
+                        <>
+                          <span className="break-all break-words [overflow-wrap:anywhere]">
+                            {item.content.slice(0, 90)}...
+                          </span>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               toggleExpand(item.id);
                             }}
-                            className="ml-2 text-zinc-400 hover:text-gold text-xs inline-block shrink-0 cursor-pointer"
+                            className="ml-1.5 text-gold hover:underline font-semibold text-xs md:text-sm inline-block shrink-0 cursor-pointer"
                           >
-                            {lang === 'zh' ? '收起' : 'Show less'}
+                            {lang === 'zh' ? '查看更多' : 'See more'}
                           </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
+                        </>
+                      ) : (
+                        <>
+                          <span className="break-all break-words [overflow-wrap:anywhere]">
+                            {item.content}
+                          </span>
+                          {isLong && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleExpand(item.id);
+                              }}
+                              className="ml-2 text-zinc-400 hover:text-gold text-xs md:text-sm inline-block shrink-0 cursor-pointer"
+                            >
+                              {lang === 'zh' ? '收起' : 'Show less'}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
 
-                {/* 5. ATTACHED IMAGES */}
-                {item.images && item.images.length > 0 && (
-                  <div className="pt-1">
-                    {renderFacebookImages(item.images)}
-                  </div>
-                )}
-              </article>
-            );
-          })
-        )}
+                  {/* 5. ATTACHED IMAGES */}
+                  {item.images && item.images.length > 0 && (
+                    <div className="pt-1">
+                      {renderFacebookImages(item.images)}
+                    </div>
+                  )}
+                </article>
+              );
+            })
+          )}
+        </div>
       </div>
 
       {/* NOTE COMPOSER / EDITOR MODAL */}

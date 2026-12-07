@@ -659,6 +659,17 @@ export default function App() {
   const [formulaExpandedId, setFormulaExpandedId] = useState<string | null>(null);
   const [formulaSelectedYear, setFormulaSelectedYear] = useState<number>(() => new Date().getFullYear());
   const [formulaSelectedMonth, setFormulaSelectedMonth] = useState<number>(() => new Date().getMonth() + 1);
+  const [isWideViewport, setIsWideViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = (e: MediaQueryListEvent) => setIsWideViewport(e.matches);
+    setIsWideViewport(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleClientCount, setVisibleClientCount] = useState(60);
   const [mainUserPickerQuery, setMainUserPickerQuery] = useState('');
@@ -2147,10 +2158,91 @@ export default function App() {
 
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans selection:bg-gold/30 px-4 sm:px-8 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))]">
-      <div className="max-w-[800px] mx-auto flex flex-col gap-4">
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans selection:bg-gold/30 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] lg:pb-12">
+      {/* DESKTOP TOP HEADER NAVIGATION (lg and above) */}
+      <header className="hidden lg:block sticky top-0 z-[70] w-full bg-zinc-950/95 backdrop-blur-md border-b border-zinc-800/90 shadow-lg">
+        <div className="max-w-[1440px] w-full mx-auto px-6 xl:px-10 h-16 flex items-center justify-between gap-6">
+          {/* Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => setView('list')}
+            className="text-lg font-black text-white tracking-wide hover:text-gold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {lang === 'zh' ? '阿赞旺命理' : 'ACW Destiny'}
+          </button>
+
+          {/* Horizontal Nav Links */}
+          <nav className="flex items-center gap-1 xl:gap-1.5 h-full overflow-x-auto no-scrollbar">
+            {(
+              [
+                { id: 'list', label: lang === 'zh' ? '档案' : 'Archives', icon: Home, count: savedClients.length, onClick: () => setView('list') },
+                { id: 'formula', label: lang === 'zh' ? '大数据' : 'Data', icon: FolderKanban, count: 0, onClick: openFormulaView },
+                { id: 'accounting', label: lang === 'zh' ? '记账' : 'Accounts', icon: Wallet, count: 0, onClick: () => setView('accounting') },
+                { id: 'luopan', label: lang === 'zh' ? '罗盘' : 'Luopan', icon: Compass, count: 0, onClick: () => setView('luopan') },
+                { id: 'appointments', label: lang === 'zh' ? '预约' : 'Bookings', icon: CalendarDays, count: appointments.length, onClick: () => setView('appointments') },
+                { id: 'cases', label: lang === 'zh' ? '个案' : 'Cases', icon: ClipboardList, count: cases.length, onClick: () => setView('cases') },
+                { id: 'notes', label: lang === 'zh' ? '笔记' : 'Notes', icon: BookOpen, count: 0, onClick: () => setView('notes') },
+                { id: 'backup', label: lang === 'zh' ? '备份' : 'Backup', icon: Database, count: 0, onClick: () => setView('backup') },
+                { id: 'settings', label: lang === 'zh' ? '设置' : 'Settings', icon: Settings, count: 0, onClick: () => setView('settings') },
+              ] as const
+            ).map(item => {
+              const IconComp = item.icon;
+              const isActive =
+                view === item.id ||
+                (item.id === 'list' && (view === 'form' || (view === 'analyze' && analyzeReturnView === 'list'))) ||
+                (item.id === 'formula' && view === 'analyze' && analyzeReturnView === 'formula') ||
+                (item.id === 'appointments' && view === 'analyze' && analyzeReturnView === 'appointments') ||
+                (item.id === 'cases' && view === 'analyze' && analyzeReturnView === 'cases');
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={item.onClick}
+                  className={cn(
+                    "relative h-full px-3 xl:px-4 flex items-center gap-1.5 text-sm xl:text-[15px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors border-b-2",
+                    isActive
+                      ? "text-gold border-gold"
+                      : "text-zinc-400 hover:text-white border-transparent hover:border-zinc-700"
+                  )}
+                >
+                  <IconComp className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                  {item.count > 0 && (
+                    <span className={cn("text-xs font-mono tabular-nums", isActive ? "text-gold/90" : "text-zinc-500")}>
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right Utility Controls */}
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsNotificationOpen(true)}
+              className="relative h-10 px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-gold/50 text-gold transition-colors flex items-center gap-2 text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer"
+              title={lang === 'zh' ? `待办提醒（今日 ${todayUnfinishedCount} 项待办）` : `Notifications (${todayUnfinishedCount} pending)`}
+            >
+              <Bell className="w-4 h-4 text-gold shrink-0" />
+              <span className="hidden xl:inline">{lang === 'zh' ? '提醒' : 'Alerts'}</span>
+              {todayUnfinishedCount > 0 && (
+                <span className="min-w-[20px] h-[20px] px-1.5 bg-amber-400 text-zinc-950 text-[11px] font-black rounded-full flex items-center justify-center tabular-nums">
+                  {todayUnfinishedCount}
+                </span>
+              )}
+            </button>
+
+            <LanguageToggle lang={lang} onToggle={handleSetLang} />
+          </div>
+        </div>
+      </header>
+
+      <div className="w-full px-4 sm:px-6 lg:px-6 xl:px-10">
+      <div className="max-w-[800px] md:max-w-[1440px] w-full mx-auto flex flex-col gap-4">
         
-        {/* SIDEBAR NAVIGATION */}
+        {/* SIDEBAR NAVIGATION (Mobile & Tablet only) */}
         <AnimatePresence>
           {isSideMenuOpen && (
             <>
@@ -2159,14 +2251,14 @@ export default function App() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setIsSideMenuOpen(false)}
-                className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100]"
+                className="lg:hidden fixed inset-0 bg-black/80 backdrop-blur-md z-[100]"
               />
               <motion.div 
                 initial={{ x: '-100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '-100%' }}
                 transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                className="fixed top-0 left-0 bottom-0 w-[272px] bg-zinc-950 border-r border-zinc-900 z-[101] shadow-2xl px-4 pb-4 flex flex-col gap-3 overflow-hidden"
+                className="lg:hidden fixed top-0 left-0 bottom-0 w-[272px] bg-zinc-950 border-r border-zinc-900 z-[101] shadow-2xl px-4 pb-4 flex flex-col gap-3 overflow-hidden"
                 style={{ paddingTop: 'max(3.25rem, calc(env(safe-area-inset-top, 0px) + 1.5rem))', paddingBottom: 'max(1rem, calc(env(safe-area-inset-bottom, 0px) + 0.75rem))' }}
               >
                 <div className="flex items-center justify-between">
@@ -2393,8 +2485,7 @@ export default function App() {
         {view === 'list' && (
           <div className="flex flex-col gap-4 relative">
             <header 
-              className="sticky top-0 z-50 -mx-4 sm:-mx-8 px-4 sm:px-8 pt-12 sm:pt-12 pb-2.5 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between mb-2 shadow-lg"
-              style={{ paddingTop: 'max(3rem, calc(env(safe-area-inset-top, 0px) + 0.75rem))' }}
+              className="lg:hidden sticky top-0 z-50 -mx-4 sm:-mx-8 px-4 sm:px-8 app-safe-header pb-2.5 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between mb-2 shadow-lg"
             >
               <div className="flex items-center gap-2.5">
                 <button 
@@ -2434,10 +2525,34 @@ export default function App() {
               </div>
             </header>
 
+            {/* DESKTOP PAGE HEADER FOR ARCHIVES + BIG DATA CRM WORKSPACE */}
+            <div className="hidden lg:flex items-center justify-between pt-6 pb-3 border-b border-zinc-800/80">
+              <div className="flex items-baseline gap-3">
+                <h1 className="text-2xl font-black text-white tracking-tight">
+                  {lang === 'zh' ? '档案与大数据' : 'Archives & Analytics'}
+                </h1>
+                <span className="text-sm font-mono font-semibold text-zinc-400 tabular-nums">
+                  {savedClients.length} {lang === 'zh' ? '份客户档案' : 'clients'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={resetForm}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-gold hover:brightness-110 text-zinc-950 text-sm font-black flex items-center gap-2 whitespace-nowrap cursor-pointer shadow-md active:scale-95 transition-all"
+              >
+                <Plus className="w-4 h-4 stroke-[2.75]" />
+                <span>{lang === 'zh' ? '新增档案' : 'New Client'}</span>
+              </button>
+            </div>
+
+            {/* MODERN CRM SPLIT WORKSPACE: Mobile single-column unchanged; Tablet/Desktop Left Archives + Right Big Data */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 items-start">
+              {/* LEFT COLUMN: MAIN PROFILE + SEARCH + CLIENT DIRECTORY */}
+              <div className="md:col-span-7 flex flex-col gap-4 min-w-0">
             {/* MAIN USER DASHBOARD */}
             {!mainUser || !mainUserDashboardData ? (
-              <div className="flex flex-col items-center">
-                <div className="w-full max-w-[440px] bg-zinc-900/40 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
+              <div className="flex flex-col items-center md:items-stretch">
+                <div className="w-full max-w-[440px] md:max-w-none bg-zinc-900/40 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
                   <div className="p-4 flex flex-col items-center justify-center gap-2 text-center">
                     <div className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-600">
                       <User className="w-4 h-4" />
@@ -2450,15 +2565,15 @@ export default function App() {
                         setMainUserPickerQuery('');
                         setShowMainUserPicker(true);
                       }}
-                      className="w-full max-w-[260px] mt-1 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:brightness-110 active:scale-[0.98] text-zinc-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all"
+                      className="w-full max-w-[260px] mt-1 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:brightness-110 active:scale-[0.98] text-zinc-950 font-black text-xs md:text-sm uppercase tracking-wider shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all"
                     >
                       <User className="w-4 h-4 text-zinc-950 shrink-0" />
                       <span>从已有档案选择</span>
                     </button>
                   </div>
 
-                  {/* Connected 4-Button Bar (No Horizontal Gaps) */}
-                  <div className="grid grid-cols-4 gap-0 border-t border-zinc-800">
+                  {/* Connected 4-Button Bar (Mobile & Tablet only; Desktop uses top header nav) */}
+                  <div className="lg:hidden grid grid-cols-4 gap-0 border-t border-zinc-800">
                     <button
                       type="button"
                       onClick={openFormulaView}
@@ -2562,9 +2677,9 @@ export default function App() {
             ) : (() => {
               const { mBazi, currentBazi, coreNumber, numYear, numMonth, numDay } = mainUserDashboardData;
               return (
-                <div className="flex flex-col items-center">
-                  <div className="w-full max-w-[440px] bg-gradient-to-br from-zinc-900 to-zinc-950 border border-zinc-800 rounded-2xl shadow-xl flex flex-col overflow-hidden group">
-                    <div className="p-4 flex flex-col gap-3.5 relative">
+                <div className="flex flex-col items-center md:items-stretch">
+                  <div className="w-full max-w-[440px] md:max-w-none bg-gradient-to-br from-zinc-900 to-zinc-950 border border-zinc-800 rounded-2xl shadow-xl flex flex-col overflow-hidden group">
+                    <div className="p-4 md:p-5 flex flex-col gap-3.5 relative">
                       <div className="absolute top-0 right-0 p-2 opacity-5 pointer-events-none group-hover:opacity-10 transition-opacity">
                         <Sparkles className="w-16 h-16 text-gold" />
                       </div>
@@ -2591,10 +2706,10 @@ export default function App() {
                           setMainUserPickerQuery('');
                           setShowMainUserPicker(true);
                         }} 
-                        className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-400 hover:text-gold hover:bg-zinc-800/60 transition-colors cursor-pointer"
+                        className="w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center text-zinc-400 hover:text-gold hover:bg-zinc-800/60 transition-colors cursor-pointer"
                         title="更换个人档案"
                       >
-                        <SquarePen className="w-4 h-4" />
+                        <SquarePen className="w-4 h-4 md:w-[18px] md:h-[18px]" />
                       </button>
                       <button 
                         type="button"
@@ -2602,7 +2717,7 @@ export default function App() {
                           e.stopPropagation();
                           loadClient(mainUser);
                         }}
-                        className="px-3.5 py-2 bg-gold/15 hover:bg-gold text-gold hover:text-zinc-950 rounded-xl text-xs font-black uppercase tracking-wider transition-all min-h-[36px] flex items-center justify-center border border-gold/40 active:scale-95 cursor-pointer"
+                        className="px-3.5 py-2 md:px-4 md:py-2.5 bg-gold/15 hover:bg-gold text-gold hover:text-zinc-950 rounded-xl text-xs md:text-sm font-black uppercase tracking-wider transition-all min-h-[36px] md:min-h-[40px] flex items-center justify-center border border-gold/40 active:scale-95 cursor-pointer whitespace-nowrap"
                       >
                         分析档案
                       </button>
@@ -2684,8 +2799,8 @@ export default function App() {
                   </div>
                     </div>
 
-                    {/* Connected 4-Button Bar Directly Below Column Row (No Horizontal Gaps) */}
-                    <div className="grid grid-cols-4 gap-0 border-t border-zinc-800">
+                    {/* Connected 4-Button Bar Directly Below Column Row (Mobile & Tablet only; Desktop uses top header nav) */}
+                    <div className="lg:hidden grid grid-cols-4 gap-0 border-t border-zinc-800">
                       <button
                         type="button"
                         onClick={openFormulaView}
@@ -2738,16 +2853,16 @@ export default function App() {
               />
             </div>
 
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between px-1">
-                <span className="text-xs font-black text-zinc-400 uppercase tracking-widest">档案列表 ({filteredClients.length})</span>
+                <span className="text-xs md:text-sm font-bold text-zinc-400">档案列表 ({filteredClients.length})</span>
               </div>
               
               <div className="grid grid-cols-1 gap-2.5">
                 {filteredClients.slice(0, visibleClientCount).map((client) => (
                   <div 
                     key={client.id}
-                    className="group bg-zinc-900/60 border border-zinc-800 hover:border-zinc-700 p-3.5 sm:p-4 rounded-xl flex items-center justify-between gap-2 transition-all shadow-sm"
+                    className="group bg-zinc-900/60 border border-zinc-800 hover:border-zinc-700 p-3.5 sm:p-4 rounded-xl flex items-center justify-between gap-3 transition-all shadow-sm"
                   >
                     <button 
                       onClick={() => loadClient(client)}
@@ -2758,19 +2873,25 @@ export default function App() {
                       </div>
                       <div className="flex flex-col items-start min-w-0 flex-1">
                         <span className="text-base font-bold text-white mb-1 leading-snug truncate w-full">{client.name}</span>
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-xs font-medium text-zinc-400">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-xs md:text-[13px] font-medium text-zinc-400">
                           <span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5 text-zinc-500 shrink-0" />{client.phone || '未留电话'}</span>
                           <span className="flex items-center gap-1.5"><CalendarIcon className="w-3.5 h-3.5 text-zinc-500 shrink-0" />{client.birthDate}</span>
                         </div>
                         {client.notes && (
-                          <div className="mt-1.5 text-[11px] text-zinc-300 bg-zinc-950/70 border border-zinc-800/80 px-2.5 py-1 rounded-lg flex items-center gap-1.5 max-w-full truncate">
+                          <div className="mt-1.5 text-[11px] md:text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800/80 px-2.5 py-1 rounded-lg flex items-center gap-1.5 max-w-full truncate">
                             <FileText className="w-3 h-3 text-gold shrink-0" />
                             <span className="truncate">{client.notes}</span>
                           </div>
                         )}
                       </div>
                     </button>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1 md:gap-1.5 shrink-0">
+                      <button 
+                        onClick={() => loadClient(client)}
+                        className="hidden md:inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-gold/15 hover:bg-gold text-gold hover:text-zinc-950 border border-gold/35 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <span>看盘</span>
+                      </button>
                       <button 
                         onClick={(e) => editClient(client, e)}
                         className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-zinc-400 hover:text-gold hover:bg-zinc-800/80 rounded-xl transition-all active:scale-95 cursor-pointer"
@@ -2787,7 +2908,7 @@ export default function App() {
                       </button>
                       <button 
                         onClick={() => loadClient(client)}
-                        className="w-9 h-9 flex items-center justify-center text-zinc-500 hover:text-gold hover:bg-zinc-800/60 rounded-xl active:scale-90 transition-all cursor-pointer"
+                        className="md:hidden w-9 h-9 flex items-center justify-center text-zinc-500 hover:text-gold hover:bg-zinc-800/60 rounded-xl active:scale-90 transition-all cursor-pointer"
                       >
                         <ChevronRight className="w-5 h-5" />
                       </button>
@@ -2799,7 +2920,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setVisibleClientCount(prev => prev + 80)}
-                    className="w-full py-3 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 text-xs font-bold text-gold cursor-pointer transition-colors"
+                    className="w-full py-3 md:py-3.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 text-xs md:text-sm font-bold text-gold cursor-pointer transition-colors"
                   >
                     加载更多档案（还有 {filteredClients.length - visibleClientCount} 笔）
                   </button>
@@ -2813,10 +2934,31 @@ export default function App() {
                 )}
               </div>
             </div>
+              </div>
+
+              {/* RIGHT COLUMN: EMBEDDED BIG DATA CRM PANEL (Tablet & Desktop only) */}
+              {isWideViewport && (
+                <div className="hidden md:block md:col-span-5 lg:sticky lg:top-20 min-w-0">
+                  <FormulaEngineView
+                    embedded
+                    savedClients={savedClients}
+                    onOpenMenu={() => setIsSideMenuOpen(true)}
+                    onInspectClient={(client) => loadClient(client, 'list')}
+                    expandedFormulaId={formulaExpandedId}
+                    onChangeExpandedFormulaId={setFormulaExpandedId}
+                    selectedYear={formulaSelectedYear}
+                    onChangeSelectedYear={setFormulaSelectedYear}
+                    selectedMonth={formulaSelectedMonth}
+                    onChangeSelectedMonth={setFormulaSelectedMonth}
+                    onExpandFull={openFormulaView}
+                  />
+                </div>
+              )}
+            </div>
 
             <button 
               onClick={resetForm}
-              className="fixed w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-r from-amber-500 to-gold rounded-full shadow-2xl flex items-center justify-center text-zinc-950 hover:opacity-95 hover:scale-105 active:scale-95 transition-all z-50 border-4 border-zinc-950 cursor-pointer"
+              className="lg:hidden fixed w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-r from-amber-500 to-gold rounded-full shadow-2xl flex items-center justify-center text-zinc-950 hover:opacity-95 hover:scale-105 active:scale-95 transition-all z-50 border-4 border-zinc-950 cursor-pointer"
               style={{ bottom: 'max(2rem, calc(env(safe-area-inset-bottom, 0px) + 1.25rem))', right: 'max(1.5rem, calc(env(safe-area-inset-right, 0px) + 1rem))' }}
               title="新增客户档案"
             >
@@ -2829,8 +2971,7 @@ export default function App() {
         {view === 'form' && (
           <div className="flex flex-col gap-4">
             <header 
-              className="sticky top-0 z-50 -mx-4 sm:-mx-8 px-3 sm:px-8 pt-10 sm:pt-12 pb-2.5 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between mb-2 shadow-lg"
-              style={{ paddingTop: 'max(2.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))' }}
+              className="sticky top-0 lg:static z-50 -mx-4 sm:-mx-8 lg:mx-0 px-3 sm:px-8 lg:px-0 app-safe-header-compact pb-2.5 bg-zinc-950/90 lg:bg-transparent backdrop-blur-md lg:backdrop-blur-none border-b border-zinc-800/80 flex items-center justify-between mb-2 shadow-lg lg:shadow-none"
             >
               <div className="flex items-center gap-2">
                 <button 
@@ -2839,14 +2980,16 @@ export default function App() {
                 >
                   <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
-                <h2 className="text-sm sm:text-base font-bold text-white">
+                <h2 className="text-sm sm:text-base lg:text-lg font-bold text-white">
                   {editingClientId 
                     ? (lang === 'zh' ? "修改档案" : "Edit Client") 
                     : (lang === 'zh' ? "添加档案" : "New Client")}
                 </h2>
               </div>
 
-              <LanguageToggle lang={lang} onToggle={handleSetLang} />
+              <div className="lg:hidden">
+                <LanguageToggle lang={lang} onToggle={handleSetLang} />
+              </div>
             </header>
 
             <div className="bg-zinc-900 border border-zinc-800 p-5 sm:p-6 rounded-2xl shadow-2xl flex flex-col gap-6 mb-10">
@@ -2992,8 +3135,7 @@ export default function App() {
         {view === 'analyze' && (
           <div className="flex flex-col gap-4">
             <header 
-              className="sticky top-0 z-50 -mx-4 sm:-mx-8 px-3 sm:px-8 pt-10 sm:pt-12 pb-2.5 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between gap-1.5 sm:gap-2 mb-2 shadow-lg"
-              style={{ paddingTop: 'max(2.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))' }}
+              className="sticky top-0 lg:static z-50 -mx-4 sm:-mx-8 lg:mx-0 px-3 sm:px-8 lg:px-0 app-safe-header-compact pb-2.5 bg-zinc-950/90 lg:bg-transparent backdrop-blur-md lg:backdrop-blur-none border-b border-zinc-800/80 flex items-center justify-between gap-1.5 sm:gap-2 mb-2 shadow-lg lg:shadow-none"
             >
               <button 
                 onClick={() => {
@@ -3075,7 +3217,9 @@ export default function App() {
                   <Share2 className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
                 </button>
 
-                <LanguageToggle lang={lang} onToggle={handleSetLang} />
+                <div className="lg:hidden">
+                  <LanguageToggle lang={lang} onToggle={handleSetLang} />
+                </div>
               </div>
             </header>
 
@@ -5726,6 +5870,7 @@ export default function App() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

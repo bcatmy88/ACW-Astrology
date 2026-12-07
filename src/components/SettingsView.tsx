@@ -219,37 +219,36 @@ export default function SettingsView({
   };
 
   return (
-    <div className="flex flex-col gap-4 max-w-4xl mx-auto w-full pb-16">
+    <div className="flex flex-col gap-4 max-w-4xl md:max-w-[1440px] mx-auto w-full pb-16">
       {/* Top Header Bar */}
       <header 
-        className="sticky top-0 z-50 -mx-4 sm:-mx-8 px-4 sm:px-8 pt-12 sm:pt-12 pb-3 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between gap-2 mb-2 shadow-lg"
-        style={{ paddingTop: 'max(3rem, calc(env(safe-area-inset-top, 0px) + 0.75rem))' }}
+        className="sticky top-0 lg:static z-50 -mx-4 sm:-mx-8 lg:mx-0 px-4 sm:px-8 lg:px-0 app-safe-header pb-3 bg-zinc-950/90 lg:bg-transparent backdrop-blur-md lg:backdrop-blur-none border-b border-zinc-800/80 flex items-center justify-between gap-2 mb-2 shadow-lg lg:shadow-none"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <button 
             type="button"
             onClick={onOpenMenu}
-            className="w-10 h-10 rounded-xl flex items-center justify-center bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-300 hover:text-white transition-colors cursor-pointer active:scale-95 shrink-0"
+            className="lg:hidden w-10 h-10 rounded-xl flex items-center justify-center bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-300 hover:text-white transition-colors cursor-pointer active:scale-95 shrink-0"
             title="菜单 (Menu)"
           >
             <Menu className="w-5 h-5" />
           </button>
           <div className="flex items-center gap-2 min-w-0">
-            <h1 className="text-base sm:text-lg font-bold text-white tracking-wide leading-none truncate flex items-center gap-2">
+            <h1 className="text-base sm:text-lg lg:text-xl font-bold text-white tracking-wide leading-none truncate flex items-center gap-2">
               <Sliders className="w-4 h-4 sm:w-5 sm:h-5 text-gold shrink-0" />
               <span className="truncate">{lang === 'zh' ? '系统与个性化设置' : 'System & Profile Settings'}</span>
             </h1>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 lg:hidden">
           {onToggleLang && <LanguageToggle lang={lang} onToggle={onToggleLang} />}
         </div>
       </header>
 
       {/* Success Notification Banner */}
       {saveSuccessMsg && (
-        <div className="bg-gold/15 border border-gold/40 text-gold px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between animate-fadeIn shadow-md">
+        <div className="bg-gold/15 border border-gold/40 text-gold px-4 py-3 rounded-xl text-xs md:text-sm font-bold flex items-center justify-between animate-fadeIn shadow-md">
           <div className="flex items-center gap-2">
             <Check className="w-4 h-4 text-gold shrink-0 stroke-[3]" />
             <span>{saveSuccessMsg}</span>
@@ -257,6 +256,8 @@ export default function SettingsView({
         </div>
       )}
 
+      {/* MODERN CRM 2-COLUMN SETTINGS GRID (Mobile: single column unchanged; Desktop: 2 balanced columns) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-5 items-start">
       {/* SECTION 1: 随手笔记个人头像与名称 */}
       <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 sm:p-6 flex flex-col gap-5 shadow-xl">
         <div className="flex items-center gap-3 border-b border-zinc-800/80 pb-4">
@@ -321,7 +322,7 @@ export default function SettingsView({
                 <button
                   type="button"
                   onClick={handleSaveName}
-                  className="px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 border border-zinc-700 active:scale-95"
+                  className="px-4 py-2.5 md:px-5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white rounded-xl text-xs md:text-sm font-bold transition-all cursor-pointer shrink-0 border border-zinc-700 active:scale-95"
                 >
                   {lang === 'zh' ? '保存名字' : 'Save'}
                 </button>
@@ -343,9 +344,9 @@ export default function SettingsView({
                 type="button"
                 onClick={() => avatarInputRef.current?.click()}
                 disabled={isUploadingAvatar}
-                className="flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-yellow-600 to-yellow-500 hover:from-yellow-500 hover:to-yellow-400 text-zinc-950 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95 shadow-md"
+                className="flex items-center gap-1.5 px-4 py-2 md:px-5 md:py-2.5 bg-gradient-to-r from-yellow-600 to-yellow-500 hover:from-yellow-500 hover:to-yellow-400 text-zinc-950 rounded-xl text-xs md:text-sm font-bold transition-all cursor-pointer active:scale-95 shadow-md"
               >
-                <Upload className="w-3.5 h-3.5" />
+                <Upload className="w-3.5 h-3.5 md:w-4 md:h-4" />
                 <span>{isUploadingAvatar ? (lang === 'zh' ? '处理中...' : 'Processing...') : (lang === 'zh' ? '上传专属照片' : 'Upload Photo')}</span>
               </button>
 
@@ -353,9 +354,9 @@ export default function SettingsView({
                 <button
                   type="button"
                   onClick={handleResetAvatar}
-                  className="flex items-center gap-1.5 px-3.5 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-rose-400 rounded-xl text-xs font-semibold transition-all cursor-pointer border border-zinc-700"
+                  className="flex items-center gap-1.5 px-3.5 py-2 md:px-4 md:py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-rose-400 rounded-xl text-xs md:text-sm font-semibold transition-all cursor-pointer border border-zinc-700"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3.5 h-3.5 md:w-4 md:h-4" />
                   <span>{lang === 'zh' ? '恢复默认金色头像' : 'Reset to Default'}</span>
                 </button>
               )}
@@ -364,10 +365,10 @@ export default function SettingsView({
                 <button
                   type="button"
                   onClick={onNavigateToNotes}
-                  className="flex items-center gap-1.5 px-3.5 py-2 bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white rounded-xl text-xs font-semibold transition-all cursor-pointer ml-auto"
+                  className="flex items-center gap-1.5 px-3.5 py-2 md:px-4 md:py-2.5 bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white rounded-xl text-xs md:text-sm font-semibold transition-all cursor-pointer ml-auto"
                 >
                   <span>{lang === 'zh' ? '前往随手笔记' : 'Go to Notes'}</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-gold" />
+                  <ChevronRight className="w-3.5 h-3.5 md:w-4 md:h-4 text-gold" />
                 </button>
               )}
             </div>
@@ -483,9 +484,9 @@ export default function SettingsView({
                 type="button"
                 onClick={() => logoInputRef.current?.click()}
                 disabled={isUploadingLogo}
-                className="flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-yellow-600 to-yellow-500 hover:from-yellow-500 hover:to-yellow-400 text-zinc-950 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95 shadow-md"
+                className="flex items-center gap-1.5 px-4 py-2 md:px-5 md:py-2.5 bg-gradient-to-r from-yellow-600 to-yellow-500 hover:from-yellow-500 hover:to-yellow-400 text-zinc-950 rounded-xl text-xs md:text-sm font-bold transition-all cursor-pointer active:scale-95 shadow-md"
               >
-                <Upload className="w-3.5 h-3.5" />
+                <Upload className="w-3.5 h-3.5 md:w-4 md:h-4" />
                 <span>{isUploadingLogo ? (lang === 'zh' ? '处理中...' : 'Processing...') : (lang === 'zh' ? '上传专属 LOGO' : 'Upload Logo')}</span>
               </button>
 
@@ -493,9 +494,9 @@ export default function SettingsView({
                 <button
                   type="button"
                   onClick={handleResetLogo}
-                  className="flex items-center gap-1.5 px-3.5 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-rose-400 rounded-xl text-xs font-semibold transition-all cursor-pointer border border-zinc-700"
+                  className="flex items-center gap-1.5 px-3.5 py-2 md:px-4 md:py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-rose-400 rounded-xl text-xs md:text-sm font-semibold transition-all cursor-pointer border border-zinc-700"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3.5 h-3.5 md:w-4 md:h-4" />
                   <span>{lang === 'zh' ? '清除 LOGO' : 'Clear Logo'}</span>
                 </button>
               )}
@@ -651,6 +652,7 @@ export default function SettingsView({
             </span>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

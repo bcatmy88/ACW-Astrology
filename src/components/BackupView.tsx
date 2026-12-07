@@ -294,86 +294,91 @@ export default function BackupView({
   };
 
   return (
-    <div className="max-w-[760px] mx-auto flex flex-col gap-4">
+    <div className="max-w-[760px] md:max-w-[1440px] w-full mx-auto flex flex-col gap-4 pb-12">
       {/* HEADER */}
       <header
-        className="sticky top-0 z-40 -mx-4 sm:-mx-8 px-4 sm:px-8 pt-12 sm:pt-12 pb-3 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between"
-        style={{ paddingTop: 'max(3rem, calc(env(safe-area-inset-top, 0px) + 0.75rem))' }}
+        className="sticky top-0 lg:static z-40 -mx-4 sm:-mx-8 lg:mx-0 px-4 sm:px-8 lg:px-0 app-safe-header pb-3 bg-zinc-950/90 lg:bg-transparent backdrop-blur-md lg:backdrop-blur-none border-b border-zinc-800/80 flex items-center justify-between"
       >
         <div className="flex items-center gap-3">
           <button
             onClick={onOpenMenu}
-            className="w-10 h-10 flex items-center justify-center hover:bg-zinc-800 rounded-xl text-zinc-400 hover:text-white transition-colors cursor-pointer"
+            className="lg:hidden w-10 h-10 flex items-center justify-center hover:bg-zinc-800 rounded-xl text-zinc-400 hover:text-white transition-colors cursor-pointer"
           >
             <Menu className="w-5 h-5" />
           </button>
-          <h1 className="text-base sm:text-lg font-bold text-white tracking-wide">
+          <h1 className="text-base sm:text-lg lg:text-xl font-bold text-white tracking-wide">
             {lang === 'zh' ? '数据备份与还原' : 'Backup & Restore'}
           </h1>
         </div>
 
         <div className="flex items-center gap-2.5">
-          {onToggleLang && <LanguageToggle lang={lang} onToggle={onToggleLang} />}
-          <span className="text-xs font-bold text-gold px-2.5 py-1 rounded-xl bg-gold/10 border border-gold/30">
+          {onToggleLang && (
+            <div className="lg:hidden">
+              <LanguageToggle lang={lang} onToggle={onToggleLang} />
+            </div>
+          )}
+          <span className="text-xs md:text-sm font-bold text-gold px-2.5 py-1 md:px-3.5 md:py-1.5 rounded-xl bg-gold/10 border border-gold/30">
             {dataSizeKB} KB
           </span>
         </div>
       </header>
 
       {/* DATA OVERVIEW STATS */}
-      <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
-        <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 rounded-2xl flex flex-col items-center text-center">
+      <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5 md:gap-3">
+        <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 md:p-4 rounded-2xl flex flex-col items-center text-center">
           <div className="flex items-center gap-1 text-zinc-400 text-xs sm:text-sm font-semibold">
             <Users className="w-3.5 h-3.5 text-gold shrink-0" />
             <span className="truncate">{lang === 'zh' ? '档案' : 'Archives'}</span>
           </div>
-          <span className="text-sm sm:text-lg font-bold text-white mt-1">{savedClients.length}</span>
+          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1">{savedClients.length}</span>
         </div>
 
-        <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 rounded-2xl flex flex-col items-center text-center">
+        <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 md:p-4 rounded-2xl flex flex-col items-center text-center">
           <div className="flex items-center gap-1 text-zinc-400 text-xs sm:text-sm font-semibold">
             <CalendarIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span className="truncate">{lang === 'zh' ? '预约' : 'Booking'}</span>
           </div>
-          <span className="text-sm sm:text-lg font-bold text-amber-400 mt-1">{appointments.length}</span>
+          <span className="text-sm sm:text-lg md:text-xl font-bold text-amber-400 mt-1">{appointments.length}</span>
         </div>
 
-        <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 rounded-2xl flex flex-col items-center text-center">
+        <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 md:p-4 rounded-2xl flex flex-col items-center text-center">
           <div className="flex items-center gap-1 text-zinc-400 text-xs sm:text-sm font-semibold">
             <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span className="truncate">{lang === 'zh' ? '个案' : 'Cases'}</span>
           </div>
-          <span className="text-sm sm:text-lg font-bold text-white mt-1">{cases.length}</span>
+          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1">{cases.length}</span>
         </div>
 
-        <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 rounded-2xl flex flex-col items-center text-center">
+        <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 md:p-4 rounded-2xl flex flex-col items-center text-center">
           <div className="flex items-center gap-1 text-zinc-400 text-xs sm:text-sm font-semibold">
             <BookOpen className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="truncate">{lang === 'zh' ? '笔记' : 'Notes'}</span>
           </div>
-          <span className="text-sm sm:text-lg font-bold text-white mt-1">{notes.length}</span>
+          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1">{notes.length}</span>
         </div>
 
-        <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 rounded-2xl flex flex-col items-center text-center">
+        <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 md:p-4 rounded-2xl flex flex-col items-center text-center">
           <div className="flex items-center gap-1 text-zinc-400 text-xs sm:text-sm font-semibold">
             <Database className="w-3.5 h-3.5 text-rose-400 shrink-0" />
             <span className="truncate">{lang === 'zh' ? '相片' : 'Photos'}</span>
           </div>
-          <span className="text-sm sm:text-lg font-bold text-white mt-1">{allImagesCount}</span>
+          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1">{allImagesCount}</span>
         </div>
       </div>
 
+      {/* MODERN CRM 2-COLUMN WORKSPACE (Mobile: Export -> Restore -> Reset; Desktop: Left 5-col Export+Reset, Right 7-col Restore) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
       {/* SECTION 1: EXPORT DATA */}
-      <div className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5">
+      <div className="lg:col-span-5 lg:col-start-1 lg:row-start-1 bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5">
         <div className="flex items-center gap-2">
           <Download className="w-4 h-4 text-gold" />
           <h2 className="text-sm sm:text-base font-bold text-white">{lang === 'zh' ? '导出并下载备份' : 'Export & Download'}</h2>
         </div>
 
-        <div className="flex items-center gap-3 flex-col sm:flex-row">
+        <div className="flex items-center gap-3 flex-col sm:flex-row lg:flex-col">
           <button
             onClick={handleDownloadBackup}
-            className="w-full sm:flex-1 min-h-[46px] flex items-center justify-center gap-2 py-2.5 px-4 bg-gold hover:bg-yellow-400 text-zinc-950 font-bold rounded-xl text-xs sm:text-sm transition-all active:scale-98 cursor-pointer shadow-sm"
+            className="w-full sm:flex-1 lg:w-full min-h-[46px] md:min-h-[50px] flex items-center justify-center gap-2 py-2.5 px-4 bg-gold hover:bg-yellow-400 text-zinc-950 font-bold rounded-xl text-xs sm:text-sm transition-all active:scale-98 cursor-pointer shadow-sm"
           >
             <Download className="w-4 h-4" />
             <span>{lang === 'zh' ? '下载备份文件 (.json)' : 'Download JSON File'}</span>
@@ -381,7 +386,7 @@ export default function BackupView({
 
           <button
             onClick={handleCopyBackup}
-            className="w-full sm:flex-1 min-h-[46px] flex items-center justify-center gap-2 py-2.5 px-4 bg-zinc-800 hover:bg-zinc-700 text-white font-semibold rounded-xl text-xs sm:text-sm transition-colors border border-zinc-700 cursor-pointer"
+            className="w-full sm:flex-1 lg:w-full min-h-[46px] md:min-h-[50px] flex items-center justify-center gap-2 py-2.5 px-4 bg-zinc-800 hover:bg-zinc-700 text-white font-semibold rounded-xl text-xs sm:text-sm transition-colors border border-zinc-700 cursor-pointer"
           >
             {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4 text-zinc-400" />}
             <span>{copied ? (lang === 'zh' ? '已复制到剪贴板' : 'Copied!') : (lang === 'zh' ? '复制备份文本' : 'Copy JSON Text')}</span>
@@ -394,7 +399,7 @@ export default function BackupView({
       </div>
 
       {/* SECTION 2: RESTORE DATA (.json & .db) */}
-      <div className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5">
+      <div className="lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:row-span-2 bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <UploadCloud className="w-4 h-4 text-sky-400" />
@@ -798,7 +803,7 @@ export default function BackupView({
 
       {/* SECTION 3: DANGER ZONE (内联二次确认，无原生 confirm 弹窗) */}
       {onClearAllData && (
-        <div className="bg-zinc-900/40 border border-zinc-800/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="lg:col-span-5 lg:col-start-1 lg:row-start-2 bg-zinc-900/40 border border-zinc-800/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-zinc-400 text-xs sm:text-sm">
             <AlertTriangle className="w-4 h-4 text-zinc-500" />
             <span className="font-semibold">{lang === 'zh' ? '数据重置' : 'Reset Data'}</span>
@@ -808,7 +813,7 @@ export default function BackupView({
             <button
               type="button"
               onClick={() => setConfirmClearStep(1)}
-              className="min-h-[40px] px-4 py-2 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 border border-zinc-800 hover:border-rose-500/30 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] md:min-h-[44px] px-4 py-2 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 border border-zinc-800 hover:border-rose-500/30 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
               <span>{lang === 'zh' ? '清空全部数据' : 'Clear All'}</span>
@@ -843,6 +848,7 @@ export default function BackupView({
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }

@@ -58,12 +58,14 @@ export interface NoteItem {
 
 export type AccountingType = 'income' | 'expense';
 export type AccountingPaymentMethod = 'cash' | 'bank' | 'ewallet' | 'card';
+export type AccountingGroup = 'revenue' | 'capital_in' | 'capital_out' | 'expense' | 'asset';
 
 export interface AccountingEntry {
   id: string;
   type: AccountingType;
   amount: number;
   category: string;
+  accountingGroup?: AccountingGroup;
   date: string; // YYYY-MM-DD
   paymentMethod: AccountingPaymentMethod;
   receiptNumber?: string;

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Menu } from 'lucide-react';
+import { Menu, Maximize2 } from 'lucide-react';
 import type { SavedClient } from '../types';
 import type { DestinyFormula } from '../types/formula';
 import { getStarterFormulaTemplates } from '../utils/formulaEngine';
@@ -60,6 +60,8 @@ interface FormulaEngineViewProps {
   onChangeSelectedYear?: (year: number) => void;
   selectedMonth?: number;
   onChangeSelectedMonth?: (month: number) => void;
+  embedded?: boolean;
+  onExpandFull?: () => void;
 }
 
 export default function FormulaEngineView({
@@ -72,6 +74,8 @@ export default function FormulaEngineView({
   onChangeSelectedYear,
   selectedMonth,
   onChangeSelectedMonth,
+  embedded = false,
+  onExpandFull,
 }: FormulaEngineViewProps) {
   const [formulas, setFormulas] = useState<DestinyFormula[]>(() => {
     const initialized = localStorage.getItem(STORAGE_KEYS.INITIALIZED);
@@ -179,22 +183,65 @@ export default function FormulaEngineView({
     });
   }, []);
 
+  if (embedded) {
+    return (
+      <div className="w-full bg-zinc-900/45 border border-zinc-800/90 rounded-2xl p-4 lg:p-5 flex flex-col gap-4 shadow-xl">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-800/80">
+          <div className="flex items-baseline gap-2.5 min-w-0">
+            <h2 className="text-base lg:text-lg font-black tracking-tight text-gold-gradient whitespace-nowrap">
+              大数据
+            </h2>
+            <span className="text-xs font-mono font-semibold tabular-nums text-zinc-400 whitespace-nowrap">
+              {savedClients.length} 人
+            </span>
+          </div>
+          {onExpandFull && (
+            <button
+              type="button"
+              onClick={onExpandFull}
+              className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-200 hover:text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              title="全屏查看大数据"
+            >
+              <Maximize2 className="w-3.5 h-3.5 text-gold shrink-0" />
+              <span>全屏</span>
+            </button>
+          )}
+        </div>
+
+        <FormulaBuilderTab
+          formulas={formulas}
+          savedClients={savedClients}
+          onSaveFormula={handleSaveFormula}
+          onDuplicateFormula={handleDuplicateFormula}
+          onDeleteFormula={handleDeleteFormula}
+          onReorderFormulas={handleReorderFormulas}
+          onInspectClient={onInspectClient}
+          expandedFormulaId={expandedFormulaId}
+          onChangeExpandedFormulaId={onChangeExpandedFormulaId}
+          selectedYear={selectedYear}
+          onChangeSelectedYear={onChangeSelectedYear}
+          selectedMonth={selectedMonth}
+          onChangeSelectedMonth={onChangeSelectedMonth}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="max-w-[840px] mx-auto flex flex-col gap-4 pb-16">
+    <div className="max-w-[840px] md:max-w-[1440px] w-full mx-auto flex flex-col gap-4 pb-16">
       {/* 顶部栏：单一聚焦视图，无多余页签 */}
       <header
-        className="sticky top-0 z-40 -mx-4 sm:-mx-8 px-4 sm:px-8 pt-12 pb-3 bg-zinc-950/92 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between gap-3"
-        style={{ paddingTop: 'max(3rem, calc(env(safe-area-inset-top, 0px) + 0.75rem))' }}
+        className="sticky top-0 lg:static z-40 -mx-4 sm:-mx-8 lg:mx-0 px-4 sm:px-8 lg:px-0 app-safe-header pb-3 bg-zinc-950/92 lg:bg-transparent backdrop-blur-md lg:backdrop-blur-none border-b border-zinc-800/80 flex items-center justify-between gap-3"
       >
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onOpenMenu}
-            className="p-2 -ml-2 text-zinc-400 hover:text-white transition-colors rounded-xl hover:bg-zinc-900 cursor-pointer shrink-0"
+            className="lg:hidden p-2 -ml-2 text-zinc-400 hover:text-white transition-colors rounded-xl hover:bg-zinc-900 cursor-pointer shrink-0"
             title="菜单"
           >
             <Menu className="w-5 h-5" />
           </button>
-          <h1 className="text-lg font-black tracking-tight text-gold-gradient whitespace-nowrap">
+          <h1 className="text-lg lg:text-xl font-black tracking-tight text-gold-gradient whitespace-nowrap">
             大数据
           </h1>
         </div>

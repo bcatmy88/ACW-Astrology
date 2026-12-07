@@ -371,64 +371,69 @@ export default function LuopanView({ onOpenMenu, lang = 'zh', onToggleLang }: Lu
 
 
   return (
-    <div className="flex flex-col gap-3 pb-8 max-w-4xl mx-auto w-full">
+    <div className="flex flex-col gap-3 md:gap-4 pb-8 max-w-4xl md:max-w-[1440px] mx-auto w-full">
       {/* 1. HEADER BAR - Clean, Spacious, Zero Overlap */}
       <header 
-        className="sticky top-0 z-50 px-2 sm:px-4 pt-8 sm:pt-10 pb-2.5 bg-zinc-950/95 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between gap-2 shadow-lg"
-        style={{ paddingTop: 'max(2.5rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))' }}
+        className="sticky top-0 lg:static z-50 px-2 sm:px-4 lg:px-0 app-safe-header-luopan pb-2.5 bg-zinc-950/95 lg:bg-transparent backdrop-blur-md lg:backdrop-blur-none border-b border-zinc-800/80 flex items-center justify-between gap-2 shadow-lg lg:shadow-none"
       >
         <div className="flex items-center gap-2 shrink-0">
           <button 
             type="button"
             onClick={onOpenMenu}
-            className="w-9 h-9 rounded-xl flex items-center justify-center bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 transition-colors text-zinc-300 hover:text-white cursor-pointer active:scale-95 shrink-0"
+            className="lg:hidden w-9 h-9 rounded-xl flex items-center justify-center bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 transition-colors text-zinc-300 hover:text-white cursor-pointer active:scale-95 shrink-0"
             title="Menu"
           >
             <Menu className="w-4 h-4" />
           </button>
           
-          <h1 className="text-sm sm:text-base font-bold text-white tracking-wide whitespace-nowrap">
+          <h1 className="text-sm sm:text-base lg:text-xl font-bold text-white tracking-wide whitespace-nowrap">
             {lang === 'zh' ? '风水罗盘' : 'Luopan'}
           </h1>
         </div>
 
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {/* Lock / Unlock Toggle */}
           <button
             type="button"
             onClick={() => setIsLocked(!isLocked)}
-            className={`h-8 px-2 rounded-lg border flex items-center gap-1 text-xs font-bold transition-all cursor-pointer ${
+            className={`h-8 md:h-10 px-2 md:px-3.5 rounded-lg md:rounded-xl border flex items-center gap-1.5 text-xs md:text-sm font-bold transition-all cursor-pointer ${
               isLocked 
                 ? 'bg-amber-500/20 border-gold text-gold shadow-sm' 
                 : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
             }`}
             title={isLocked ? '已锁盘' : '解锁中'}
           >
-            {isLocked ? <Lock className="w-3.5 h-3.5 text-gold" /> : <Unlock className="w-3.5 h-3.5" />}
-            <span className="text-[11px] whitespace-nowrap">{isLocked ? '已锁' : '锁定'}</span>
+            {isLocked ? <Lock className="w-3.5 h-3.5 md:w-4 md:h-4 text-gold" /> : <Unlock className="w-3.5 h-3.5 md:w-4 md:h-4" />}
+            <span className="text-[11px] md:text-sm whitespace-nowrap">{isLocked ? '已锁' : '锁定'}</span>
           </button>
 
           {/* Device Sensor Toggle */}
           <button
             type="button"
             onClick={requestSensorPermission}
-            className={`h-8 px-2 rounded-lg border flex items-center gap-1 text-xs font-bold transition-all cursor-pointer ${
+            className={`h-8 md:h-10 px-2 md:px-3.5 rounded-lg md:rounded-xl border flex items-center gap-1.5 text-xs md:text-sm font-bold transition-all cursor-pointer ${
               useDeviceSensor 
                 ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300' 
                 : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
             }`}
             title="实景陀螺仪传感器"
           >
-            <Compass className={`w-3.5 h-3.5 ${useDeviceSensor ? 'animate-spin' : ''}`} style={{ animationDuration: '6s' }} />
-            <span className="text-[11px] whitespace-nowrap">{useDeviceSensor ? '实测' : '传感器'}</span>
+            <Compass className={`w-3.5 h-3.5 md:w-4 md:h-4 ${useDeviceSensor ? 'animate-spin' : ''}`} style={{ animationDuration: '6s' }} />
+            <span className="text-[11px] md:text-sm whitespace-nowrap">{useDeviceSensor ? '实测' : '传感器'}</span>
           </button>
 
-          {onToggleLang && <LanguageToggle lang={lang} onToggle={onToggleLang} />}
+          {onToggleLang && (
+            <div className="lg:hidden">
+              <LanguageToggle lang={lang} onToggle={onToggleLang} />
+            </div>
+          )}
         </div>
       </header>
 
+      {/* MODERN CRM 2-COLUMN WORKSPACE (Mobile: single stack unchanged; Desktop: 6-col Dial left + 6-col Readings right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-5 items-start">
       {/* 2. MAIN LUOPAN DIAL CONTAINER (天圆地方黑金尊贵设计) */}
-      <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3 sm:p-5 shadow-2xl flex flex-col items-center relative overflow-hidden">
+      <div className="lg:col-span-6 bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3 sm:p-5 shadow-2xl flex flex-col items-center relative overflow-hidden">
         {sensorNotice && (
           <div className="w-full mb-2 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-semibold text-center">
             {sensorNotice}
@@ -666,8 +671,10 @@ export default function LuopanView({ onOpenMenu, lang = 'zh', onToggleLang }: Lu
         </div>
       </div>
 
+      {/* RIGHT COLUMN: LOCATION + LUOPAN READINGS */}
+      <div className="lg:col-span-6 flex flex-col gap-3">
       {/* 3. CURRENT LOCATION BANNER (当前定位 - 单行紧凑整洁) */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs shadow-md">
+      <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 md:px-4 md:py-3 flex items-center justify-between text-xs md:text-sm shadow-md">
         <div className="flex items-center gap-2 min-w-0">
           <MapPin className="w-4 h-4 text-gold shrink-0" />
           <span className="text-zinc-400 font-bold shrink-0">当前定位:</span>
@@ -675,7 +682,7 @@ export default function LuopanView({ onOpenMenu, lang = 'zh', onToggleLang }: Lu
             {locationText}
           </span>
           {accuracy && (
-            <span className="text-[10px] text-zinc-500 hidden sm:inline">
+            <span className="text-[10px] md:text-xs text-zinc-500 hidden sm:inline">
               (精度 ±{accuracy}m)
             </span>
           )}
@@ -685,71 +692,73 @@ export default function LuopanView({ onOpenMenu, lang = 'zh', onToggleLang }: Lu
           type="button"
           onClick={fetchLocation}
           disabled={isLoadingLoc}
-          className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-gold text-[11px] font-bold border border-zinc-700/80 transition-all shrink-0 cursor-pointer ml-2"
+          className="flex items-center gap-1.5 px-2.5 py-1 md:px-3.5 md:py-1.5 rounded-lg md:rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gold text-[11px] md:text-xs font-bold border border-zinc-700/80 transition-all shrink-0 cursor-pointer ml-2"
           title="重新刷新当前位置"
         >
-          <RefreshCw className={`w-3 h-3 ${isLoadingLoc ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`w-3 h-3 md:w-3.5 md:h-3.5 ${isLoadingLoc ? 'animate-spin' : ''}`} />
           <span>刷新</span>
         </button>
       </div>
 
       {/* 4. LUOPAN DATA CARDS (核心罗盘数据 - 严格单行高对比排版，绝不缩成两排) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5 md:gap-3">
         {/* Card 1: 坐向分金 */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between shadow-sm">
-          <span className="text-xs font-bold text-zinc-400">坐向分金</span>
-          <span className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5 whitespace-nowrap">
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 md:px-4 md:py-3.5 flex items-center justify-between shadow-sm">
+          <span className="text-xs md:text-sm font-bold text-zinc-400">坐向分金</span>
+          <span className="text-xs sm:text-sm md:text-base font-black text-white flex items-center gap-1.5 whitespace-nowrap">
             <span className="text-zinc-400">坐</span>
             <strong className="text-amber-300">{sittingMountain.name}山</strong>
             <span className="text-zinc-400">向</span>
             <strong className="text-gold">{facingMountain.name}山</strong>
-            <span className="text-[10px] text-zinc-500 font-normal">({sittingMountain.bagua}向{facingMountain.bagua})</span>
+            <span className="text-[10px] md:text-xs text-zinc-500 font-normal">({sittingMountain.bagua}向{facingMountain.bagua})</span>
           </span>
         </div>
 
         {/* Card 2: 朝向度数 */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between shadow-sm">
-          <span className="text-xs font-bold text-zinc-400">朝向度数</span>
-          <span className="text-xs sm:text-sm font-black text-gold font-mono whitespace-nowrap">
-            {heading.toFixed(1)}° <span className="text-white font-sans text-xs">({facingBagua.dir})</span>
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 md:px-4 md:py-3.5 flex items-center justify-between shadow-sm">
+          <span className="text-xs md:text-sm font-bold text-zinc-400">朝向度数</span>
+          <span className="text-xs sm:text-sm md:text-base font-black text-gold font-mono whitespace-nowrap">
+            {heading.toFixed(1)}° <span className="text-white font-sans text-xs md:text-sm">({facingBagua.dir})</span>
           </span>
         </div>
 
         {/* Card 3: 所属八卦 */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between shadow-sm">
-          <span className="text-xs font-bold text-zinc-400">所属八卦</span>
-          <span className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5 whitespace-nowrap">
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 md:px-4 md:py-3.5 flex items-center justify-between shadow-sm">
+          <span className="text-xs md:text-sm font-bold text-zinc-400">所属八卦</span>
+          <span className="text-xs sm:text-sm md:text-base font-black text-white flex items-center gap-1.5 whitespace-nowrap">
             <span className="text-amber-300">{facingBagua.name}卦</span>
-            <span className="text-xs font-mono text-gold">{facingBagua.trigram}</span>
-            <span className="text-[11px] text-zinc-400">({facingBagua.number}·{facingBagua.element})</span>
+            <span className="text-xs md:text-sm font-mono text-gold">{facingBagua.trigram}</span>
+            <span className="text-[11px] md:text-xs text-zinc-400">({facingBagua.number}·{facingBagua.element})</span>
           </span>
         </div>
 
         {/* Card 4: 二十四山当令 */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between shadow-sm">
-          <span className="text-xs font-bold text-zinc-400">当令本山</span>
-          <span className="text-xs sm:text-sm font-black text-white flex items-center gap-1 whitespace-nowrap">
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 md:px-4 md:py-3.5 flex items-center justify-between shadow-sm">
+          <span className="text-xs md:text-sm font-bold text-zinc-400">当令本山</span>
+          <span className="text-xs sm:text-sm md:text-base font-black text-white flex items-center gap-1 whitespace-nowrap">
             <strong style={{ color: facingMountain.color }}>{facingMountain.name}山</strong>
-            <span className="text-[11px] text-zinc-400">({facingMountain.polarity}{facingMountain.element}·中心 {facingMountain.centerDeg}°)</span>
+            <span className="text-[11px] md:text-xs text-zinc-400">({facingMountain.polarity}{facingMountain.element}·中心 {facingMountain.centerDeg}°)</span>
           </span>
         </div>
 
         {/* Card 5: 分金出线状态 */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between shadow-sm">
-          <span className="text-xs font-bold text-zinc-400">分金线度</span>
-          <span className="text-xs sm:text-sm font-black text-amber-300 whitespace-nowrap">
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 md:px-4 md:py-3.5 flex items-center justify-between shadow-sm">
+          <span className="text-xs md:text-sm font-bold text-zinc-400">分金线度</span>
+          <span className="text-xs sm:text-sm md:text-base font-black text-amber-300 whitespace-nowrap">
             {fenjinText}
           </span>
         </div>
 
         {/* Card 6: 三元九运 (2024-2043) */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between shadow-sm">
-          <span className="text-xs font-bold text-zinc-400">三元九运</span>
-          <span className="text-xs sm:text-sm font-black text-gold flex items-center gap-1 whitespace-nowrap">
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 md:px-4 md:py-3.5 flex items-center justify-between shadow-sm">
+          <span className="text-xs md:text-sm font-bold text-zinc-400">三元九运</span>
+          <span className="text-xs sm:text-sm md:text-base font-black text-gold flex items-center gap-1 whitespace-nowrap">
             <span>九运 (2024-2043)</span>
-            <span className="text-[11px] text-zinc-400">离火当令</span>
+            <span className="text-[11px] md:text-xs text-zinc-400">离火当令</span>
           </span>
         </div>
+      </div>
+      </div>
       </div>
     </div>
   );

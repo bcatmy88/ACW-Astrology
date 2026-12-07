@@ -49,6 +49,22 @@
   .pr-safe {
     padding-right: max(1rem, env(safe-area-inset-right, 0px));
   }
+  .app-safe-header {
+    padding-top: max(3rem, calc(env(safe-area-inset-top, 0px) + 0.75rem));
+  }
+  .app-safe-header-compact {
+    padding-top: max(2.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem));
+  }
+  .app-safe-header-luopan {
+    padding-top: max(2.5rem, calc(env(safe-area-inset-top, 0px) + 0.5rem));
+  }
+  @media (min-width: 1024px) {
+    .app-safe-header,
+    .app-safe-header-compact,
+    .app-safe-header-luopan {
+      padding-top: 1.25rem;
+    }
+  }
 
   /* Unified Yellow-Orange Gradient Classes */
   .bg-gold-gradient {
