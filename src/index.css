@@ -185,9 +185,38 @@
     will-change: opacity;
   }
 
+  @keyframes bellRing {
+    0%, 100% {
+      transform: rotate(0deg);
+    }
+    12% {
+      transform: rotate(18deg);
+    }
+    24% {
+      transform: rotate(-16deg);
+    }
+    36% {
+      transform: rotate(12deg);
+    }
+    48% {
+      transform: rotate(-10deg);
+    }
+    60% {
+      transform: rotate(6deg);
+    }
+    72% {
+      transform: rotate(-4deg);
+    }
+  }
+
   .animate-sheet-slide-up {
     animation: sheetSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     will-change: transform, opacity;
     backface-visibility: hidden;
+  }
+
+  .animate-bell-ring {
+    animation: bellRing 0.85s ease-in-out 1;
+    transform-origin: top center;
   }
 }

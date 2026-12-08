@@ -80,6 +80,7 @@ import PdfShareModal from './components/PdfShareModal';
 import LuopanView from './components/LuopanView';
 import FormulaEngineView from './components/FormulaEngineView';
 import AccountingView from './components/AccountingView';
+import { playReminderBellSound } from './utils/bellSound';
 
 // --- Types ---
 interface BaziData {
@@ -984,6 +985,35 @@ export default function App() {
     }, 1000);
     return () => window.clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (!isStartupAptPopupOpen) return;
+    let cancelled = false;
+    let cleanupUnlock: (() => void) | null = null;
+
+    playReminderBellSound().then((played) => {
+      if (played || cancelled) return;
+      const unlockAndPlay = () => {
+        if (cleanupUnlock) cleanupUnlock();
+        if (!cancelled) {
+          void playReminderBellSound();
+        }
+      };
+      window.addEventListener('pointerdown', unlockAndPlay, { once: true, capture: true });
+      window.addEventListener('touchstart', unlockAndPlay, { once: true, capture: true });
+      window.addEventListener('keydown', unlockAndPlay, { once: true, capture: true });
+      cleanupUnlock = () => {
+        window.removeEventListener('pointerdown', unlockAndPlay, { capture: true });
+        window.removeEventListener('touchstart', unlockAndPlay, { capture: true });
+        window.removeEventListener('keydown', unlockAndPlay, { capture: true });
+      };
+    });
+
+    return () => {
+      cancelled = true;
+      if (cleanupUnlock) cleanupUnlock();
+    };
+  }, [isStartupAptPopupOpen]);
 
   const todayStr = useMemo(() => {
     const now = new Date();
@@ -5948,8 +5978,8 @@ export default function App() {
           >
             <div className="px-3.5 py-2.5 border-b border-zinc-800 bg-zinc-900/80 flex items-center justify-center gap-2 shrink-0">
               <div className="flex items-center justify-center gap-2 min-w-0">
-                <Bell className="w-5 h-5 text-gold shrink-0" />
-                <span className="text-base sm:text-lg font-black text-amber-300 tracking-wide truncate">
+                <Bell className="w-5 h-5 text-gold shrink-0 animate-bell-ring" />
+                <span className="text-base sm:text-lg font-black text-gold tracking-wide truncate">
                   {lang === 'zh' ? '预约提醒' : 'Booking Reminders'}
                 </span>
                 <span className="text-xs font-extrabold px-2 py-0.5 rounded-full bg-gold/15 text-gold border border-gold/30 tabular-nums shrink-0">
@@ -5970,20 +6000,30 @@ export default function App() {
                   const svcLabel =
                     (apt.services && apt.services.length > 0 ? apt.services.join('、') : '') ||
                     (lang === 'zh' ? '问事咨询' : 'Consultation');
+                  const formattedTime = (() => {
+                    const t = (apt.time || '').trim();
+                    if (!t) return lang === 'zh' ? '待定' : 'TBD';
+                    if (/\b(am|pm)\b/i.test(t)) return t.toUpperCase();
+                    const m = t.match(/^(\d{1,2}):(\d{2})/);
+                    if (!m) return t;
+                    const hour = Number(m[1]);
+                    const period = hour >= 12 ? 'PM' : 'AM';
+                    return `${m[1].padStart(2, '0')}:${m[2]} ${period}`;
+                  })();
                   return (
                     <div
                       key={apt.id}
-                      className="px-2.5 py-2 rounded-xl bg-zinc-900/85 border border-zinc-800/90 flex flex-col gap-1 shrink-0"
+                      className="px-3 py-2.5 rounded-xl bg-zinc-900/85 border border-zinc-800/90 flex flex-col gap-1.5 shrink-0"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs sm:text-sm font-bold text-white truncate">
+                        <span className="text-sm sm:text-base font-bold text-white truncate min-w-0">
                           {apt.clientName}
                         </span>
                         <span
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                          className={`text-xs sm:text-sm font-black px-2 py-0.5 rounded-md shrink-0 ${
                             isToday
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : 'bg-zinc-800 text-zinc-300'
+                              ? 'bg-gold/20 text-gold border border-gold/40'
+                              : 'bg-gold/15 text-gold border border-gold/25'
                           }`}
                         >
                           {isToday ? (lang === 'zh' ? '今天' : 'Today') : (lang === 'zh' ? '明天' : 'Tomorrow')}
@@ -5991,11 +6031,11 @@ export default function App() {
                       </div>
 
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] sm:text-xs text-gold truncate">
+                        <span className="text-sm sm:text-base font-medium text-white truncate">
                           {svcLabel}
                         </span>
-                        <span className="text-[11px] sm:text-xs font-mono font-bold text-zinc-200 tabular-nums shrink-0">
-                          {apt.time || (lang === 'zh' ? '待定' : 'TBD')}
+                        <span className="text-sm sm:text-base font-mono font-black text-gold tabular-nums shrink-0">
+                          {formattedTime}
                         </span>
                       </div>
                     </div>
