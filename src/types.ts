@@ -95,4 +95,5 @@ export interface BackupData {
   appointments?: AppointmentItem[];
   accounting?: AccountingEntry[];
   companyInfo?: CompanyInfo;
+  reportLogo?: string;
 }

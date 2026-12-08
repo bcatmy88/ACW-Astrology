@@ -2,22 +2,13 @@ import React, { useState, useMemo } from 'react';
 import { 
   Bell, 
   X, 
-  Calendar as CalendarIcon, 
   Clock, 
-  User, 
   Phone, 
   CheckCircle2, 
   ChevronRight, 
-  AlertCircle, 
-  Sparkles, 
-  ClipboardList, 
   CalendarDays,
-  Check,
-  ExternalLink,
-  Layers,
-  ArrowRight
+  Check
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
 import type { AppointmentItem, CaseItem, SavedClient, AppLanguage } from '../types';
 import { buildWhatsAppUrl } from '../utils/phoneUtils';
 
@@ -89,7 +80,6 @@ export default function NotificationModal({
   const todayStr = useMemo(() => getTodayString(), []);
   const tomorrowStr = useMemo(() => getTomorrowString(), []);
   const [selectedDate, setSelectedDate] = useState<string>(() => initialDate || todayStr);
-  const [activeTab, setActiveTab] = useState<'all' | 'appointments' | 'cases'>('all');
 
   // Synchronize when initialDate changes
   React.useEffect(() => {
@@ -123,28 +113,6 @@ export default function NotificationModal({
   // Total unfinished on this same date
   const totalUnfinishedOnDate = unfinishedAppointmentsOnDate.length + unfinishedCases.length;
 
-  // Other dates with pending items (for quick switching)
-  const otherDatesWithPending = useMemo(() => {
-    const dateMap = new Map<string, number>();
-
-    appointments.forEach(apt => {
-      if (apt.status === 'Pending' && apt.date) {
-        const count = dateMap.get(apt.date) || 0;
-        dateMap.set(apt.date, count + 1);
-      }
-    });
-
-    // Array sorted by date
-    return Array.from(dateMap.entries())
-      .map(([date, count]) => ({
-        date,
-        total: count,
-        appointmentsCount: count,
-        casesCount: 0
-      }))
-      .sort((a, b) => a.date.localeCompare(b.date));
-  }, [appointments]);
-
   // Quick action: Complete an appointment
   const handleMarkAppointmentCompleted = (apt: AppointmentItem, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -168,27 +136,20 @@ export default function NotificationModal({
   if (!isOpen) return null;
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center">
-        {/* Backdrop */}
-        <motion.div 
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="fixed inset-0 bg-black/80 backdrop-blur-sm"
-        />
+    <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center">
+      {/* Backdrop (no backdrop-blur to prevent mobile GPU frame drops) */}
+      <div
+        onClick={onClose}
+        className="fixed inset-0 bg-black/75 animate-backdrop-fade-in"
+      />
 
-        {/* Modal / Sheet Container */}
-        <motion.div 
-          initial={{ y: '100%', opacity: 0.5 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: '100%', opacity: 0 }}
-          transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-          className="relative w-full max-w-2xl max-h-[92vh] sm:max-h-[85vh] bg-zinc-950 border border-zinc-800 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden z-10"
-        >
-          {/* TOP BAR */}
-          <div className="p-4 sm:p-5 border-b border-zinc-800/80 bg-zinc-900/60 backdrop-blur-md flex items-center justify-between shrink-0">
+      {/* Modal / Sheet Container */}
+      <div
+        style={{ contain: 'layout paint style' }}
+        className="relative w-full max-w-2xl max-h-[92vh] sm:max-h-[85vh] bg-zinc-950 border border-zinc-800 rounded-t-3xl sm:rounded-3xl shadow-[0_16px_40px_rgba(0,0,0,0.65)] flex flex-col overflow-hidden z-10 animate-sheet-slide-up"
+      >
+        {/* TOP BAR */}
+        <div className="p-4 sm:p-5 border-b border-zinc-800/80 bg-zinc-900 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-inner">
                 <Bell className="w-5 h-5" />
@@ -261,82 +222,10 @@ export default function NotificationModal({
                 />
               </div>
             </div>
-
-            {/* Metrics cards on that same date: 2 columns */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <div 
-                onClick={() => setActiveTab(activeTab === 'appointments' ? 'all' : 'appointments')}
-                className={`p-3 rounded-xl border transition-all cursor-pointer ${
-                  activeTab === 'appointments'
-                    ? 'bg-zinc-800/90 border-amber-500/60 shadow-md'
-                    : 'bg-zinc-900/60 border-zinc-800 hover:border-zinc-700'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs sm:text-sm font-semibold text-zinc-400">
-                    {lang === 'zh' ? '未完成预约' : 'Appointments'}
-                  </span>
-                  <CalendarIcon className="w-4 h-4 text-amber-400" />
-                </div>
-                <div className="text-xl font-black text-amber-400 mt-1">
-                  {unfinishedAppointmentsOnDate.length}
-                  {lang === 'zh' && <span className="text-xs font-normal text-zinc-400 ml-1">项</span>}
-                </div>
-              </div>
-
-              <div 
-                onClick={() => setActiveTab(activeTab === 'cases' ? 'all' : 'cases')}
-                className={`p-3 rounded-xl border transition-all cursor-pointer ${
-                  activeTab === 'cases'
-                    ? 'bg-zinc-800/90 border-sky-500/60 shadow-md'
-                    : 'bg-zinc-900/60 border-zinc-800 hover:border-zinc-700'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs sm:text-sm font-semibold text-zinc-400">
-                    {lang === 'zh' ? '进行中个案' : 'Active Cases'}
-                  </span>
-                  <ClipboardList className="w-4 h-4 text-sky-400" />
-                </div>
-                <div className="text-xl font-black text-sky-400 mt-1">
-                  {unfinishedCases.length}
-                  {lang === 'zh' && <span className="text-xs font-normal text-zinc-400 ml-1">项</span>}
-                </div>
-              </div>
-            </div>
-
-            {/* Other dates with pending pills */}
-            {otherDatesWithPending.length > 0 && (
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1">
-                <span className="text-xs text-zinc-400 shrink-0 font-bold">
-                  {lang === 'zh' ? '其他有待办日期:' : 'Other dates:'}
-                </span>
-                {otherDatesWithPending.map(item => {
-                  const isCurrent = item.date === selectedDate;
-                  const isOverdue = item.date < todayStr;
-                  return (
-                    <button
-                      key={item.date}
-                      type="button"
-                      onClick={() => setSelectedDate(item.date)}
-                      className={`text-xs px-2.5 py-1 rounded-xl border font-semibold shrink-0 transition-all cursor-pointer ${
-                        isCurrent
-                          ? 'bg-gold/20 text-gold border-gold/60'
-                          : isOverdue
-                            ? 'bg-red-950/40 text-red-400 border-red-800/50 hover:border-red-600'
-                            : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
-                      }`}
-                    >
-                      {item.date.slice(5)} ({item.total})
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           {/* CONTENT LIST (SCROLLABLE) */}
-          <div className="p-4 sm:p-5 overflow-y-auto flex-1 flex flex-col gap-5">
+          <div className="p-3.5 sm:p-5 overflow-y-auto flex-1 flex flex-col gap-4">
             {/* When all tasks are finished on this date */}
             {totalUnfinishedOnDate === 0 && (
               <div className="flex flex-col items-center justify-center py-10 px-4 text-center bg-zinc-900/40 border border-zinc-800/80 rounded-2xl">
@@ -355,128 +244,58 @@ export default function NotificationModal({
             )}
 
             {/* 1. UNFINISHED APPOINTMENTS SECTION */}
-            {(activeTab === 'all' || activeTab === 'appointments') && unfinishedAppointmentsOnDate.length > 0 && (
-              <section className="flex flex-col gap-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
-                    <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-400">
-                      {lang === 'zh' ? '未完成预约' : 'Appointments'} ({unfinishedAppointmentsOnDate.length})
-                    </h3>
-                  </div>
-                  {onNavigateToAppointments && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onNavigateToAppointments(selectedDate);
-                      }}
-                      className="text-xs text-zinc-400 hover:text-gold flex items-center gap-1 transition-colors cursor-pointer py-1 px-1.5"
-                    >
-                      <span>{lang === 'zh' ? '打开预约看板' : 'Calendar'}</span>
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  )}
+            {unfinishedAppointmentsOnDate.length > 0 && (
+              <section className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+                  <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-400">
+                    {lang === 'zh' ? '未完成预约' : 'Appointments'} ({unfinishedAppointmentsOnDate.length})
+                  </h3>
                 </div>
 
-                <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col gap-2">
                   {unfinishedAppointmentsOnDate.map(apt => {
-                    const client = apt.clientId ? clientMap.get(apt.clientId) : undefined;
                     return (
                       <div 
                         key={apt.id}
-                        className="bg-zinc-900/80 border border-zinc-800/90 hover:border-amber-500/40 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-3 transition-all shadow-sm group"
+                        className="bg-zinc-900/80 border border-zinc-800/90 hover:border-amber-500/40 rounded-xl px-2.5 py-2 sm:px-3 sm:py-2.5 flex items-center justify-between gap-2 transition-colors shadow-sm"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-                            <span className="text-xs font-bold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-xl flex items-center gap-1 shrink-0">
-                              <Clock className="w-3.5 h-3.5" />
-                              {apt.time || (lang === 'zh' ? '全天' : 'All day')}
+                        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
+                          <span className="text-[11px] sm:text-xs font-bold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded-lg flex items-center gap-1 shrink-0 tabular-nums">
+                            <Clock className="w-3 h-3 shrink-0" />
+                            {apt.time || (lang === 'zh' ? '全天' : 'All day')}
+                          </span>
+                          <span className="text-xs sm:text-sm font-bold text-white truncate min-w-0">
+                            {apt.clientName}
+                          </span>
+                          {apt.services && apt.services.length > 0 && (
+                            <span className="text-[10px] sm:text-xs font-medium bg-zinc-800 text-zinc-200 px-1.5 py-0.5 rounded-md truncate max-w-[80px] sm:max-w-[140px] shrink-0">
+                              {apt.services.join(' · ')}
                             </span>
-                            <span className="text-base sm:text-lg font-bold text-white truncate">
-                              {apt.clientName}
-                            </span>
-                            {apt.clientPhone && (
-                              <a
-                                href={buildWhatsAppUrl(apt.clientPhone, `您好 ${apt.clientName}，关于您的预约：`)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-xs text-zinc-400 hover:text-emerald-400 shrink-0 flex items-center gap-1 transition-colors underline-offset-2 hover:underline"
-                                title="WhatsApp 联系客户"
-                              >
-                                <Phone className="w-3.5 h-3.5 text-emerald-400" />
-                                <span>{apt.clientPhone}</span>
-                              </a>
-                            )}
-                          </div>
-
-                          {/* Action Button: Mark Completed */}
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={(e) => handleMarkAppointmentCompleted(apt, e)}
-                              className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500 hover:text-zinc-950 transition-all active:scale-95 cursor-pointer"
-                              title={lang === 'zh' ? '标记已完成' : 'Done'}
+                          )}
+                          {apt.clientPhone && (
+                            <a
+                              href={buildWhatsAppUrl(apt.clientPhone, `您好 ${apt.clientName}，关于您的预约：`)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[11px] sm:text-xs text-zinc-400 hover:text-emerald-400 shrink-0 flex items-center gap-1 transition-colors tabular-nums"
+                              title="WhatsApp 联系客户"
                             >
-                              <Check className="w-4 h-4" />
-                              <span>{lang === 'zh' ? '完成' : 'Done'}</span>
-                            </button>
-                          </div>
+                              <Phone className="w-3 h-3 text-emerald-400 shrink-0" />
+                              <span>{apt.clientPhone}</span>
+                            </a>
+                          )}
                         </div>
 
-                        {/* Services tags */}
-                        {apt.services && apt.services.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {apt.services.map((svc, idx) => (
-                              <span 
-                                key={idx}
-                                className="text-xs font-medium bg-zinc-800 text-zinc-300 px-2.5 py-1 rounded-lg"
-                              >
-                                {svc}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Notes preview if any */}
-                        {apt.notes && (
-                          <p className="text-xs sm:text-sm text-zinc-400 line-clamp-2 bg-zinc-950/40 p-2.5 rounded-xl border border-zinc-800/40 leading-relaxed">
-                            {apt.notes}
-                          </p>
-                        )}
-
-                        {/* Jump to Bazi or Schedule */}
-                        <div className="flex items-center justify-between text-xs text-zinc-400 pt-2 border-t border-zinc-800/40">
-                          <span>{lang === 'zh' ? '待赴约' : 'Pending'}</span>
-                          <div className="flex items-center gap-3">
-                            {client && onInspectClientBazi && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onInspectClientBazi(client);
-                                }}
-                                className="hover:text-gold flex items-center gap-1 cursor-pointer py-1 px-1.5"
-                              >
-                                <span>{lang === 'zh' ? '看八字' : 'Bazi'}</span>
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            {onNavigateToAppointments && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onNavigateToAppointments(selectedDate);
-                                }}
-                                className="hover:text-gold flex items-center gap-1 cursor-pointer py-1 px-1.5"
-                              >
-                                <span>{lang === 'zh' ? '排期看板' : 'Schedule'}</span>
-                                <ArrowRight className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => handleMarkAppointmentCompleted(apt, e)}
+                          className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500 hover:text-zinc-950 transition-colors active:scale-95 cursor-pointer whitespace-nowrap"
+                          title={lang === 'zh' ? '标记已完成' : 'Done'}
+                        >
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          <span>{lang === 'zh' ? '完成' : 'Done'}</span>
+                        </button>
                       </div>
                     );
                   })}
@@ -485,8 +304,8 @@ export default function NotificationModal({
             )}
 
             {/* 2. UNFINISHED CASES SECTION */}
-            {(activeTab === 'all' || activeTab === 'cases') && unfinishedCases.length > 0 && (
-              <section className="flex flex-col gap-2.5">
+            {unfinishedCases.length > 0 && (
+              <section className="flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse" />
@@ -509,94 +328,49 @@ export default function NotificationModal({
                   )}
                 </div>
 
-                <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col gap-2">
                   {unfinishedCases.map(item => {
                     const client = clientMap.get(item.clientId);
                     const isReviewing = item.status === 'Reviewing';
                     return (
                       <div 
                         key={item.id}
-                        className="bg-zinc-900/80 border border-zinc-800/90 hover:border-sky-500/40 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-3 transition-all shadow-sm"
+                        className="bg-zinc-900/80 border border-zinc-800/90 hover:border-sky-500/40 rounded-xl px-2.5 py-2 sm:px-3 sm:py-2.5 flex items-center justify-between gap-2 transition-colors shadow-sm"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                            <span className={`text-xs font-bold px-2.5 py-1 rounded-xl border shrink-0 ${
-                              isReviewing 
-                                ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' 
-                                : 'bg-sky-500/10 text-sky-400 border-sky-500/30'
-                            }`}>
-                              {isReviewing 
-                                ? (lang === 'zh' ? '审核中' : 'Review') 
-                                : (lang === 'zh' ? '进行中' : 'Active')}
+                        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
+                          <span className={`text-[10px] sm:text-xs font-bold px-1.5 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${
+                            isReviewing 
+                              ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' 
+                              : 'bg-sky-500/10 text-sky-400 border-sky-500/30'
+                          }`}>
+                            {isReviewing 
+                              ? (lang === 'zh' ? '未处理' : 'Pending') 
+                              : (lang === 'zh' ? '进行中' : 'Active')}
+                          </span>
+                          <span className="text-xs sm:text-sm font-bold text-white truncate min-w-0">
+                            {item.title}
+                          </span>
+                          {item.repeat && item.repeat !== 'none' && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 whitespace-nowrap shrink-0">
+                              {item.repeat === 'daily' ? '每日' : item.repeat === 'monthly' ? '每月' : '每年'}
                             </span>
-                            <span className="text-base sm:text-lg font-bold text-white truncate">
-                              {item.title}
+                          )}
+                          {client && (
+                            <span className="text-[11px] sm:text-xs text-zinc-400 truncate shrink-0 max-w-[80px] sm:max-w-[120px] font-medium">
+                              ({client.name})
                             </span>
-                            {item.repeat && item.repeat !== 'none' && (
-                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/30 whitespace-nowrap shrink-0">
-                                {item.repeat === 'daily' ? '每日' : item.repeat === 'monthly' ? '每月' : '每年'}
-                              </span>
-                            )}
-                            {client && (
-                              <span className="text-xs sm:text-sm text-zinc-400 shrink-0 font-medium">
-                                ({client.name})
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Action Button: Mark Settled */}
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={(e) => handleMarkCaseSettled(item, e)}
-                              className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500 hover:text-zinc-950 transition-all active:scale-95 cursor-pointer"
-                              title={lang === 'zh' ? '标记已圆满' : 'Done'}
-                            >
-                              <Check className="w-4 h-4" />
-                              <span>{lang === 'zh' ? '圆满' : 'Done'}</span>
-                            </button>
-                          </div>
+                          )}
                         </div>
 
-                        {/* Description snippet */}
-                        {item.description && (
-                          <p className="text-xs sm:text-sm text-zinc-400 line-clamp-2 bg-zinc-950/40 p-2.5 rounded-xl border border-zinc-800/40 leading-relaxed">
-                            {item.description}
-                          </p>
-                        )}
-
-                        {/* Jump to Case or Client */}
-                        <div className="flex items-center justify-between text-xs text-zinc-400 pt-2 border-t border-zinc-800/40">
-                          <span className="text-zinc-500">{lang === 'zh' ? '个案记录' : 'Case'}</span>
-                          <div className="flex items-center gap-3">
-                            {client && onInspectClientBazi && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onInspectClientBazi(client);
-                                }}
-                                className="hover:text-gold flex items-center gap-1 cursor-pointer py-1 px-1.5"
-                              >
-                                <span>{lang === 'zh' ? '看八字' : 'Bazi'}</span>
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            {onNavigateToCases && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onNavigateToCases();
-                                }}
-                                className="hover:text-gold flex items-center gap-1 cursor-pointer py-1 px-1.5"
-                              >
-                                <span>{lang === 'zh' ? '个案看板' : 'Detail'}</span>
-                                <ArrowRight className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => handleMarkCaseSettled(item, e)}
+                          className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500 hover:text-zinc-950 transition-colors active:scale-95 cursor-pointer whitespace-nowrap"
+                          title={lang === 'zh' ? '标记已圆满' : 'Done'}
+                        >
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          <span>{lang === 'zh' ? '圆满' : 'Done'}</span>
+                        </button>
                       </div>
                     );
                   })}
@@ -614,9 +388,8 @@ export default function NotificationModal({
             >
               {lang === 'zh' ? '关闭' : 'Close'}
             </button>
-          </div>
-        </motion.div>
+        </div>
       </div>
-    </AnimatePresence>
+    </div>
   );
 }

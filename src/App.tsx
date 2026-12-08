@@ -52,7 +52,8 @@ import {
   FolderKanban,
   SquarePen,
   CircleDollarSign,
-  Wallet
+  Wallet,
+  Eye
 } from 'lucide-react';
 import * as Astronomy from 'astronomy-engine';
 import { clsx, type ClassValue } from 'clsx';
@@ -654,7 +655,7 @@ function DestinyCard({ client, onReplace }: { client: SavedClient, onReplace: ()
 // --- Main App ---
 export default function App() {
   const [view, setView] = useState<'list' | 'form' | 'analyze' | 'cases' | 'notes' | 'backup' | 'appointments' | 'settings' | 'luopan' | 'formula' | 'accounting'>('list');
-  const [analyzeReturnView, setAnalyzeReturnView] = useState<'list' | 'formula' | 'appointments' | 'cases'>('list');
+  const [analyzeReturnView, setAnalyzeReturnView] = useState<'list' | 'form' | 'formula' | 'appointments' | 'cases'>('list');
   const returnScrollYRef = useRef<number>(0);
   const [formulaExpandedId, setFormulaExpandedId] = useState<string | null>(null);
   const [formulaSelectedYear, setFormulaSelectedYear] = useState<number>(() => new Date().getFullYear());
@@ -975,6 +976,14 @@ export default function App() {
   const [currentAnalysisClientId, setCurrentAnalysisClientId] = useState<string | null>(null);
   const [showMainUserPicker, setShowMainUserPicker] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const [isStartupAptPopupOpen, setIsStartupAptPopupOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setIsStartupAptPopupOpen(true);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const todayStr = useMemo(() => {
     const now = new Date();
@@ -983,6 +992,36 @@ export default function App() {
     const d = String(now.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
   }, []);
+
+  const tomorrowStr = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }, []);
+
+  const normalizeAptDateStr = (raw?: string) => {
+    const clean = (raw || '').trim().slice(0, 10).replace(/\//g, '-');
+    const parts = clean.split('-');
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+      }
+      if (parts[2].length === 4) {
+        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+      }
+    }
+    return clean;
+  };
+
+  const startupTwoDayAppointments = useMemo(() => {
+    return appointments
+      .filter(a => {
+        if (a.status !== 'Pending') return false;
+        const normalizedDate = normalizeAptDateStr(a.date);
+        return normalizedDate === todayStr || normalizedDate === tomorrowStr;
+      })
+      .sort((a, b) => normalizeAptDateStr(a.date).localeCompare(normalizeAptDateStr(b.date)) || (a.time || '').localeCompare(b.time || ''));
+  }, [appointments, todayStr, tomorrowStr]);
 
   // Today's unfinished appointments + active cases
   const todayUnfinishedCount = useMemo(() => {
@@ -1051,7 +1090,9 @@ export default function App() {
     if (savedAppointments) {
       try {
         const parsedApts = JSON.parse(savedAppointments);
-        setAppointments(parsedApts);
+        if (Array.isArray(parsedApts)) {
+          setAppointments(parsedApts);
+        }
       } catch (e) {
         console.error("Error parsing appointments", e);
       }
@@ -1217,6 +1258,9 @@ export default function App() {
         setCompanyInfo(backup.companyInfo);
         localStorage.setItem('archan_wang_company_info', JSON.stringify(backup.companyInfo));
       }
+      if (backup.reportLogo) {
+        handleSaveReportLogo(backup.reportLogo);
+      }
       if (newMainId) {
         localStorage.setItem('archan_wang_main_user_id', newMainId);
       } else {
@@ -1269,6 +1313,13 @@ export default function App() {
           return merged;
         });
       }
+      if (backup.companyInfo && !companyInfo.name && !companyInfo.ssm && !companyInfo.address && !companyInfo.phone) {
+        setCompanyInfo(backup.companyInfo);
+        localStorage.setItem('archan_wang_company_info', JSON.stringify(backup.companyInfo));
+      }
+      if (backup.reportLogo && !reportLogo) {
+        handleSaveReportLogo(backup.reportLogo);
+      }
     }
   };
 
@@ -1293,15 +1344,61 @@ export default function App() {
     localStorage.setItem('archan_wang_main_user_id', id);
   };
 
+  const handleViewOnlyAnalyze = async () => {
+    setSaveStatus('idle');
+    const previewName = clientName.trim() || (lang === 'zh' ? '临时命盘' : 'Quick Chart');
+    const previewClient: SavedClient = {
+      id: 'temp-preview',
+      name: previewName,
+      phone: clientPhone.trim() ? combinePhoneNumber(clientCountryCode, clientPhone.trim()) : '',
+      birthDate,
+      birthTime,
+      latitude,
+      longitude,
+      gender: gender === 1 ? 'male' : 'female',
+      notes: clientNotes.trim() ? clientNotes.trim() : undefined,
+      createdAt: Date.now(),
+    };
+
+    setLoadingModalMode('profile');
+    setIsGeneratingProfile(true);
+    setTargetLoadingClient(previewClient);
+    setProfileProgress(15);
+    setProfileStepText(lang === 'zh' ? '正在初始化排盘引擎（仅查看不保存）...' : 'Initializing destiny engine (view only)...');
+
+    await new Promise(r => setTimeout(r, 260));
+    setProfileProgress(45);
+    setProfileStepText(lang === 'zh' ? '正在推算八字原局、四柱神煞与大运...' : 'Computing Bazi pillars & Dayun...');
+
+    await new Promise(r => setTimeout(r, 300));
+    setProfileProgress(75);
+    setProfileStepText(lang === 'zh' ? '正在解算数字学矩阵与流年流月...' : 'Calculating Numerology & yearly cycles...');
+
+    await new Promise(r => setTimeout(r, 300));
+    setProfileProgress(92);
+    setProfileStepText(lang === 'zh' ? '正在解算西洋占星星历与行星相位...' : 'Computing Western astrological chart...');
+
+    await new Promise(r => setTimeout(r, 260));
+    setProfileProgress(100);
+    setProfileStepText(lang === 'zh' ? '命盘排盘完成！' : 'Chart ready!');
+
+    await new Promise(r => setTimeout(r, 260));
+    setCurrentAnalysisClientId(null);
+    setAnalyzeReturnView('form');
+    setView('analyze');
+    setIsGeneratingProfile(false);
+    setTargetLoadingClient(null);
+  };
+
   const handleSaveAndAnalyze = async () => {
-    if (!clientName || !clientPhone) {
+    if (!clientName.trim() || !clientPhone.trim()) {
       setSaveStatus('error');
       setTimeout(() => setSaveStatus('idle'), 2500);
       return;
     }
 
     setIsSaving(true);
-    const formattedPhone = combinePhoneNumber(clientCountryCode, clientPhone);
+    const formattedPhone = combinePhoneNumber(clientCountryCode, clientPhone.trim());
     let targetClient: SavedClient;
     
     if (editingClientId) {
@@ -2189,7 +2286,7 @@ export default function App() {
               const IconComp = item.icon;
               const isActive =
                 view === item.id ||
-                (item.id === 'list' && (view === 'form' || (view === 'analyze' && analyzeReturnView === 'list'))) ||
+                (item.id === 'list' && (view === 'form' || (view === 'analyze' && (analyzeReturnView === 'list' || analyzeReturnView === 'form')))) ||
                 (item.id === 'formula' && view === 'analyze' && analyzeReturnView === 'formula') ||
                 (item.id === 'appointments' && view === 'analyze' && analyzeReturnView === 'appointments') ||
                 (item.id === 'cases' && view === 'analyze' && analyzeReturnView === 'cases');
@@ -2956,14 +3053,18 @@ export default function App() {
               )}
             </div>
 
-            <button 
-              onClick={resetForm}
-              className="lg:hidden fixed w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-r from-amber-500 to-gold rounded-full shadow-2xl flex items-center justify-center text-zinc-950 hover:opacity-95 hover:scale-105 active:scale-95 transition-all z-50 border-4 border-zinc-950 cursor-pointer"
+            <div
+              className="fixed z-50 flex flex-col items-center gap-3"
               style={{ bottom: 'max(2rem, calc(env(safe-area-inset-bottom, 0px) + 1.25rem))', right: 'max(1.5rem, calc(env(safe-area-inset-right, 0px) + 1rem))' }}
-              title="新增客户档案"
             >
-              <Plus className="w-8 h-8 text-zinc-950" />
-            </button>
+              <button
+                onClick={resetForm}
+                className="lg:hidden w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-r from-amber-500 to-gold rounded-full shadow-2xl flex items-center justify-center text-zinc-950 hover:opacity-95 hover:scale-105 active:scale-95 transition-all border-4 border-zinc-950 cursor-pointer"
+                title="新增客户档案"
+              >
+                <Plus className="w-8 h-8 text-zinc-950" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -3029,23 +3130,23 @@ export default function App() {
                     />
                   </div>
                 </div>
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2 min-w-0">
                   <label className="text-xs sm:text-sm font-bold text-zinc-400 ml-1 uppercase tracking-wider">出生日期 (Date)*</label>
                   <input 
                     type="date" 
                     value={birthDate} 
                     onChange={(e) => setBirthDate(e.target.value)} 
-                    className="bg-black border border-zinc-800 rounded-xl px-4 py-3.5 text-base text-white focus:border-gold focus:ring-0 transition-all cursor-pointer font-bold" 
+                    className="block w-full min-w-0 bg-black border border-zinc-800 rounded-xl px-4 py-3.5 text-base text-white focus:border-gold focus:ring-0 transition-all cursor-pointer font-bold [color-scheme:dark]" 
                   />
                 </div>
-                  <div className="flex items-start gap-3 sm:gap-4">
+                  <div className="flex items-start gap-3 sm:gap-4 min-w-0">
                     <div className="flex flex-col gap-2 shrink-0">
                       <label className="text-xs sm:text-sm font-bold text-zinc-400 ml-1 uppercase tracking-wider">时间 (Time)</label>
                       <input 
                         type="time" 
                         value={birthTime} 
                         onChange={(e) => setBirthTime(e.target.value)} 
-                        className="w-32 sm:w-36 bg-black border border-zinc-800 rounded-xl px-2.5 sm:px-3.5 py-3.5 text-sm sm:text-base text-white focus:border-gold focus:ring-0 transition-all cursor-pointer font-bold" 
+                        className="w-32 sm:w-36 bg-black border border-zinc-800 rounded-xl px-2.5 sm:px-3.5 py-3.5 text-sm sm:text-base text-white focus:border-gold focus:ring-0 transition-all cursor-pointer font-bold [color-scheme:dark]" 
                       />
                     </div>
                     <div className="flex flex-col gap-2 flex-1 min-w-0">
@@ -3055,16 +3156,16 @@ export default function App() {
                          value={timezone} 
                          onChange={(e) => setTimezone(Number(e.target.value))} 
                          placeholder="+8"
-                         className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3.5 text-sm sm:text-base text-white focus:border-gold focus:ring-0 transition-all font-bold" 
+                         className="w-full min-w-0 bg-black border border-zinc-800 rounded-xl px-4 py-3.5 text-sm sm:text-base text-white focus:border-gold focus:ring-0 transition-all font-bold" 
                        />
                     </div>
                   </div>
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-2 min-w-0">
                     <label className="text-xs sm:text-sm font-bold text-zinc-400 ml-1 uppercase tracking-wider">性别 (Gender)</label>
                     <select 
                       value={gender} 
                       onChange={(e) => setGender(Number(e.target.value))} 
-                      className="bg-black border border-zinc-800 rounded-xl px-4 py-3.5 text-base text-zinc-200 focus:border-gold focus:ring-0 transition-all cursor-pointer font-bold"
+                      className="w-full min-w-0 bg-black border border-zinc-800 rounded-xl px-4 py-3.5 text-base text-zinc-200 focus:border-gold focus:ring-0 transition-all cursor-pointer font-bold"
                     >
                       <option value={1}>乾造 (男)</option>
                       <option value={0}>坤造 (女)</option>
@@ -3073,24 +3174,24 @@ export default function App() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-2 min-w-0">
                     <label className="text-xs sm:text-sm font-bold text-zinc-400 ml-1 uppercase tracking-wider">纬度 (Latitude)</label>
                     <input 
                       type="number" 
                       step="0.0001"
                       value={latitude} 
                       onChange={(e) => setLatitude(Number(e.target.value))} 
-                      className="bg-black border border-zinc-800 rounded-xl px-4 py-3.5 text-base text-white focus:border-gold focus:ring-0 transition-all font-bold" 
+                      className="w-full min-w-0 bg-black border border-zinc-800 rounded-xl px-4 py-3.5 text-base text-white focus:border-gold focus:ring-0 transition-all font-bold" 
                     />
                   </div>
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-2 min-w-0">
                     <label className="text-xs sm:text-sm font-bold text-zinc-400 ml-1 uppercase tracking-wider">经度 (Longitude)</label>
                     <input 
                       type="number" 
                       step="0.0001"
                       value={longitude} 
                       onChange={(e) => setLongitude(Number(e.target.value))} 
-                      className="bg-black border border-zinc-800 rounded-xl px-4 py-3.5 text-base text-white focus:border-gold focus:ring-0 transition-all font-bold"
+                      className="w-full min-w-0 bg-black border border-zinc-800 rounded-xl px-4 py-3.5 text-base text-white focus:border-gold focus:ring-0 transition-all font-bold" 
                     />
                   </div>
                 </div>
@@ -3116,17 +3217,41 @@ export default function App() {
                   </div>
                 )}
 
-                <button 
-                  onClick={handleSaveAndAnalyze}
-                  disabled={isSaving}
-                  className={cn(
-                    "w-full py-4 min-h-[50px] rounded-xl text-base font-black transition-all shadow-xl active:scale-95 flex items-center justify-center gap-3 cursor-pointer",
-                    isSaving ? "bg-zinc-800 text-zinc-600" : "bg-gold text-zinc-950 hover:opacity-90"
-                  )}
-                >
-                  <Save className="w-5 h-5" />
-                  {isSaving ? "正在保存..." : (editingClientId ? "保存修改" : "创建并开始分析")}
-                </button>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={handleViewOnlyAnalyze}
+                    disabled={isSaving}
+                    className={cn(
+                      "w-full py-4 min-h-[50px] rounded-xl text-sm sm:text-base font-black transition-all shadow-lg active:scale-95 flex items-center justify-center gap-2 cursor-pointer border whitespace-nowrap",
+                      isSaving
+                        ? "bg-zinc-900 border-zinc-800 text-zinc-600"
+                        : "bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-white"
+                    )}
+                  >
+                    <Eye className="w-4 h-4 sm:w-5 sm:h-5 text-gold shrink-0" />
+                    <span>{lang === 'zh' ? '查看档案' : 'View Profile'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveAndAnalyze}
+                    disabled={isSaving}
+                    className={cn(
+                      "w-full py-4 min-h-[50px] rounded-xl text-sm sm:text-base font-black transition-all shadow-xl active:scale-95 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap",
+                      isSaving ? "bg-zinc-800 text-zinc-600" : "bg-gold text-zinc-950 hover:opacity-90"
+                    )}
+                  >
+                    <Save className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                    <span>
+                      {isSaving
+                        ? (lang === 'zh' ? '正在保存...' : 'Saving...')
+                        : editingClientId
+                          ? (lang === 'zh' ? '保存修改' : 'Save Changes')
+                          : (lang === 'zh' ? '保存档案' : 'Save Profile')}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -3158,27 +3283,34 @@ export default function App() {
                       ? (lang === 'zh' ? '预约' : '')
                       : analyzeReturnView === 'cases'
                         ? (lang === 'zh' ? '个案' : '')
-                        : (lang === 'zh' ? '列表' : '')}
+                        : analyzeReturnView === 'form'
+                          ? (lang === 'zh' ? '编辑' : '')
+                          : (lang === 'zh' ? '列表' : '')}
                 </span>
               </button>
               <div className="flex items-center gap-1.5 sm:gap-2 shrink min-w-0 flex-nowrap">
                 <div className="flex items-center gap-1 sm:gap-1.5 bg-zinc-900 border border-zinc-800 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl h-9 sm:h-10 shrink min-w-0 max-w-[140px] min-[380px]:max-w-[180px] sm:max-w-[280px] md:max-w-[360px] flex-nowrap overflow-hidden">
                   <User className="w-3.5 h-3.5 text-gold shrink-0" />
-                  <span 
-                    className="font-bold text-white truncate whitespace-nowrap"
-                    style={{
-                      fontSize: clientName.length > 18 
-                        ? 'clamp(9.5px, 2.2vw, 10.5px)' 
-                        : clientName.length > 12 
-                        ? 'clamp(10.5px, 2.4vw, 11.5px)' 
-                        : clientName.length > 7 
-                        ? 'clamp(11.5px, 2.6vw, 12.5px)' 
-                        : 'clamp(12px, 2.8vw, 14px)'
-                    }}
-                    title={clientName}
-                  >
-                    {clientName}
-                  </span>
+                  {(() => {
+                    const displayClientName = clientName.trim() || (lang === 'zh' ? '临时命盘' : 'Quick Chart');
+                    return (
+                      <span 
+                        className="font-bold text-white truncate whitespace-nowrap"
+                        style={{
+                          fontSize: displayClientName.length > 18 
+                            ? 'clamp(9.5px, 2.2vw, 10.5px)' 
+                            : displayClientName.length > 12 
+                            ? 'clamp(10.5px, 2.4vw, 11.5px)' 
+                            : displayClientName.length > 7 
+                            ? 'clamp(11.5px, 2.6vw, 12.5px)' 
+                            : 'clamp(12px, 2.8vw, 14px)'
+                        }}
+                        title={displayClientName}
+                      >
+                        {displayClientName}
+                      </span>
+                    );
+                  })()}
                   <span className="text-[10px] sm:text-xs text-zinc-400 font-medium shrink-0 whitespace-nowrap">({gender === 1 ? (lang === 'zh' ? '男' : 'M') : (lang === 'zh' ? '女' : 'F')})</span>
                   {currentAnalysisClientId && (
                     <button 
@@ -3199,7 +3331,7 @@ export default function App() {
                   onClick={() => {
                     const targetClient = savedClients.find(c => c.id === currentAnalysisClientId) || {
                       id: currentAnalysisClientId || 'temp',
-                      name: clientName,
+                      name: clientName.trim() || (lang === 'zh' ? '临时命盘' : 'Quick Chart'),
                       phone: clientPhone || '',
                       birthDate,
                       birthTime,
@@ -3227,19 +3359,24 @@ export default function App() {
             <div className="grid grid-cols-2 gap-2 sm:gap-3 bg-zinc-900/60 border border-zinc-800 p-3.5 sm:p-5 rounded-2xl shadow-lg">
               <div className="flex flex-col gap-0.5 min-w-0">
                 <span className="text-[10px] sm:text-xs text-zinc-400 font-medium tracking-normal uppercase truncate">姓名 (Name)</span>
-                <span 
-                  className="font-bold text-white truncate whitespace-nowrap"
-                  style={{
-                    fontSize: clientName.length > 16 
-                      ? '12px' 
-                      : clientName.length > 10 
-                      ? '13px' 
-                      : '15px'
-                  }}
-                  title={clientName}
-                >
-                  {clientName}
-                </span>
+                {(() => {
+                  const displayClientName = clientName.trim() || (lang === 'zh' ? '临时命盘' : 'Quick Chart');
+                  return (
+                    <span 
+                      className="font-bold text-white truncate whitespace-nowrap"
+                      style={{
+                        fontSize: displayClientName.length > 16 
+                          ? '12px' 
+                          : displayClientName.length > 10 
+                          ? '13px' 
+                          : '15px'
+                      }}
+                      title={displayClientName}
+                    >
+                      {displayClientName}
+                    </span>
+                  );
+                })()}
               </div>
               <div className="flex flex-col gap-0.5 min-w-0">
                 <span className="text-[10px] sm:text-xs text-zinc-400 font-medium tracking-normal uppercase truncate">岁数 (Age)</span>
@@ -5709,6 +5846,7 @@ export default function App() {
           appointments={appointments}
           accounting={accountingEntries}
           companyInfo={companyInfo}
+          reportLogo={reportLogo}
           mainUserId={mainUserId}
           onRestoreData={handleRestoreData}
           onClearAllData={handleClearAllData}
@@ -5779,22 +5917,115 @@ export default function App() {
       )}
 
       {/* GLOBAL NOTIFICATION MODAL */}
-      <NotificationModal
-        isOpen={isNotificationOpen}
-        onClose={() => setIsNotificationOpen(false)}
-        initialDate={todayStr}
-        appointments={appointments}
-        cases={cases}
-        savedClients={savedClients}
-        onSaveAppointment={handleSaveAppointment}
-        onSaveCase={handleSaveCase}
-        onNavigateToAppointments={(date) => {
-          setView('appointments');
-        }}
-        onNavigateToCases={() => setView('cases')}
-        onInspectClientBazi={(client) => loadClient(client)}
-        lang={lang}
-      />
+      {isNotificationOpen && (
+        <NotificationModal
+          isOpen={isNotificationOpen}
+          onClose={() => setIsNotificationOpen(false)}
+          initialDate={todayStr}
+          appointments={appointments}
+          cases={cases}
+          savedClients={savedClients}
+          onSaveAppointment={handleSaveAppointment}
+          onSaveCase={handleSaveCase}
+          onNavigateToAppointments={(date) => {
+            setView('appointments');
+          }}
+          onNavigateToCases={() => setView('cases')}
+          onInspectClientBazi={(client) => loadClient(client)}
+          lang={lang}
+        />
+      )}
+
+      {/* COMPACT STARTUP 2-DAY APPOINTMENT REMINDER POPUP */}
+      {isStartupAptPopupOpen && (
+        <div
+          className="fixed inset-0 bg-black/35 z-[130] flex items-center justify-center p-4 animate-backdrop-fade-in"
+          onClick={() => setIsStartupAptPopupOpen(false)}
+        >
+          <div
+            className="bg-zinc-950/95 border border-zinc-700/80 w-[78vw] max-w-xl h-[40vh] min-h-[240px] rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.75)] flex flex-col animate-popup-zoom-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-3.5 py-2.5 border-b border-zinc-800 bg-zinc-900/80 flex items-center justify-center gap-2 shrink-0">
+              <div className="flex items-center justify-center gap-2 min-w-0">
+                <Bell className="w-5 h-5 text-gold shrink-0" />
+                <span className="text-base sm:text-lg font-black text-amber-300 tracking-wide truncate">
+                  {lang === 'zh' ? '预约提醒' : 'Booking Reminders'}
+                </span>
+                <span className="text-xs font-extrabold px-2 py-0.5 rounded-full bg-gold/15 text-gold border border-gold/30 tabular-nums shrink-0">
+                  {startupTwoDayAppointments.length}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-2.5 sm:p-3 flex-1 min-h-0 overflow-y-auto flex flex-col gap-2">
+              {startupTwoDayAppointments.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center text-center text-xs text-zinc-400 px-2">
+                  {lang === 'zh' ? '今明两天暂无待赴约记录' : 'No pending bookings for today & tomorrow'}
+                </div>
+              ) : (
+                startupTwoDayAppointments.map((apt) => {
+                  const normalizedDate = normalizeAptDateStr(apt.date);
+                  const isToday = normalizedDate === todayStr;
+                  const svcLabel =
+                    (apt.services && apt.services.length > 0 ? apt.services.join('、') : '') ||
+                    (lang === 'zh' ? '问事咨询' : 'Consultation');
+                  return (
+                    <div
+                      key={apt.id}
+                      className="px-2.5 py-2 rounded-xl bg-zinc-900/85 border border-zinc-800/90 flex flex-col gap-1 shrink-0"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs sm:text-sm font-bold text-white truncate">
+                          {apt.clientName}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                            isToday
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'bg-zinc-800 text-zinc-300'
+                          }`}
+                        >
+                          {isToday ? (lang === 'zh' ? '今天' : 'Today') : (lang === 'zh' ? '明天' : 'Tomorrow')}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] sm:text-xs text-gold truncate">
+                          {svcLabel}
+                        </span>
+                        <span className="text-[11px] sm:text-xs font-mono font-bold text-zinc-200 tabular-nums shrink-0">
+                          {apt.time || (lang === 'zh' ? '待定' : 'TBD')}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="px-3 py-2.5 border-t border-zinc-800 bg-zinc-900/70 grid grid-cols-2 gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsStartupAptPopupOpen(false);
+                  setView('appointments');
+                }}
+                className="py-2 px-2 rounded-xl bg-gold hover:brightness-110 text-zinc-950 text-xs font-black whitespace-nowrap cursor-pointer transition-all"
+              >
+                {lang === 'zh' ? '查看' : 'View'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsStartupAptPopupOpen(false)}
+                className="py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+              >
+                {lang === 'zh' ? '关闭' : 'Close'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* DESTINY PDF SHARING MODAL */}
       {sharingClient && (

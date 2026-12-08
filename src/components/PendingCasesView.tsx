@@ -38,8 +38,8 @@ const STATUS_CONFIG: Record<CaseStatus, {
   dotColor: string;
 }> = {
   Reviewing: {
-    labelZh: '审核中',
-    labelEn: 'Reviewing',
+    labelZh: '未处理',
+    labelEn: 'Pending',
     badgeColor: 'text-amber-400 bg-amber-500/10 border-amber-500/30',
     bgColor: 'hover:border-amber-500/40',
     borderColor: 'border-amber-500/30',

@@ -17,6 +17,7 @@ import {
   ArrowRight,
   Table2,
   Loader2,
+  Receipt,
 } from 'lucide-react';
 import type { SavedClient, CaseItem, NoteItem, AppointmentItem, BackupData, AppLanguage, AccountingEntry, CompanyInfo } from '../types';
 import LanguageToggle from './LanguageToggle';
@@ -35,6 +36,7 @@ interface BackupViewProps {
   appointments?: AppointmentItem[];
   accounting?: AccountingEntry[];
   companyInfo?: CompanyInfo;
+  reportLogo?: string;
   mainUserId: string | null;
   onRestoreData: (backup: BackupData, mode: 'overwrite' | 'merge') => void;
   onClearAllData?: () => void;
@@ -50,6 +52,7 @@ export default function BackupView({
   appointments = [],
   accounting = [],
   companyInfo,
+  reportLogo,
   mainUserId,
   onRestoreData,
   onClearAllData,
@@ -74,7 +77,9 @@ export default function BackupView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Approximate storage usage
-  const allImagesCount = notes.reduce((acc, n) => acc + (n.images ? n.images.length : 0), 0);
+  const allImagesCount =
+    notes.reduce((acc, n) => acc + (n.images ? n.images.length : 0), 0) +
+    accounting.reduce((acc, a) => acc + (a.billImage ? 1 : 0), 0);
   const jsonString = JSON.stringify({
     version: '1.0',
     exportedAt: new Date().toISOString(),
@@ -85,6 +90,7 @@ export default function BackupView({
     appointments,
     accounting,
     companyInfo,
+    reportLogo: reportLogo || undefined,
   });
   const dataSizeBytes = new Blob([jsonString]).size;
   const dataSizeKB = (dataSizeBytes / 1024).toFixed(1);
@@ -118,6 +124,7 @@ export default function BackupView({
       appointments,
       accounting,
       companyInfo,
+      reportLogo: reportLogo || undefined,
     };
   };
 
@@ -166,6 +173,7 @@ export default function BackupView({
       appointments: Array.isArray(parsed.appointments) ? parsed.appointments : [],
       accounting: Array.isArray(parsed.accounting) ? parsed.accounting : [],
       companyInfo: parsed.companyInfo && typeof parsed.companyInfo === 'object' ? parsed.companyInfo : undefined,
+      reportLogo: typeof parsed.reportLogo === 'string' && parsed.reportLogo ? parsed.reportLogo : undefined,
     };
 
     if (
@@ -256,10 +264,12 @@ export default function BackupView({
   const handleExecuteRestore = () => {
     if (!parsedBackup) return;
     onRestoreData(parsedBackup, restoreMode);
+    const aptCount = (parsedBackup.appointments || []).length;
+    const accCount = (parsedBackup.accounting || []).length;
     setRestoredSummary(
       lang === 'zh'
-        ? `已恢复 ${parsedBackup.clients.length} 笔档案、${parsedBackup.cases.length} 笔个案、${parsedBackup.notes.length} 笔笔记`
-        : `Restored ${parsedBackup.clients.length} archives, ${parsedBackup.cases.length} cases, ${parsedBackup.notes.length} notes`
+        ? `已恢复 ${parsedBackup.clients.length} 笔档案、${aptCount} 笔预约、${parsedBackup.cases.length} 笔个案、${parsedBackup.notes.length} 笔笔记、${accCount} 笔记账`
+        : `Restored ${parsedBackup.clients.length} archives, ${aptCount} bookings, ${parsedBackup.cases.length} cases, ${parsedBackup.notes.length} notes, ${accCount} accounting entries`
     );
     setRestoreSuccess(true);
     setParsedBackup(null);
@@ -280,6 +290,7 @@ export default function BackupView({
       appointments: restoreMode === 'overwrite' ? [] : appointments,
       accounting: restoreMode === 'overwrite' ? [] : accounting,
       companyInfo: restoreMode === 'overwrite' ? undefined : companyInfo,
+      reportLogo: restoreMode === 'overwrite' ? undefined : reportLogo,
     };
 
     onRestoreData(payload, restoreMode);
@@ -324,13 +335,13 @@ export default function BackupView({
       </header>
 
       {/* DATA OVERVIEW STATS */}
-      <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5 md:gap-3">
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 md:gap-3">
         <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 md:p-4 rounded-2xl flex flex-col items-center text-center">
           <div className="flex items-center gap-1 text-zinc-400 text-xs sm:text-sm font-semibold">
             <Users className="w-3.5 h-3.5 text-gold shrink-0" />
             <span className="truncate">{lang === 'zh' ? '档案' : 'Archives'}</span>
           </div>
-          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1">{savedClients.length}</span>
+          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1 tabular-nums">{savedClients.length}</span>
         </div>
 
         <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 md:p-4 rounded-2xl flex flex-col items-center text-center">
@@ -338,7 +349,7 @@ export default function BackupView({
             <CalendarIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span className="truncate">{lang === 'zh' ? '预约' : 'Booking'}</span>
           </div>
-          <span className="text-sm sm:text-lg md:text-xl font-bold text-amber-400 mt-1">{appointments.length}</span>
+          <span className="text-sm sm:text-lg md:text-xl font-bold text-amber-400 mt-1 tabular-nums">{appointments.length}</span>
         </div>
 
         <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 md:p-4 rounded-2xl flex flex-col items-center text-center">
@@ -346,7 +357,7 @@ export default function BackupView({
             <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span className="truncate">{lang === 'zh' ? '个案' : 'Cases'}</span>
           </div>
-          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1">{cases.length}</span>
+          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1 tabular-nums">{cases.length}</span>
         </div>
 
         <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 md:p-4 rounded-2xl flex flex-col items-center text-center">
@@ -354,7 +365,15 @@ export default function BackupView({
             <BookOpen className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="truncate">{lang === 'zh' ? '笔记' : 'Notes'}</span>
           </div>
-          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1">{notes.length}</span>
+          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1 tabular-nums">{notes.length}</span>
+        </div>
+
+        <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 md:p-4 rounded-2xl flex flex-col items-center text-center">
+          <div className="flex items-center gap-1 text-zinc-400 text-xs sm:text-sm font-semibold">
+            <Receipt className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+            <span className="truncate">{lang === 'zh' ? '记账' : 'Ledger'}</span>
+          </div>
+          <span className="text-sm sm:text-lg md:text-xl font-bold text-purple-300 mt-1 tabular-nums">{accounting.length}</span>
         </div>
 
         <div className="bg-zinc-900/60 border border-zinc-800 p-2.5 sm:p-3 md:p-4 rounded-2xl flex flex-col items-center text-center">
@@ -362,7 +381,7 @@ export default function BackupView({
             <Database className="w-3.5 h-3.5 text-rose-400 shrink-0" />
             <span className="truncate">{lang === 'zh' ? '相片' : 'Photos'}</span>
           </div>
-          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1">{allImagesCount}</span>
+          <span className="text-sm sm:text-lg md:text-xl font-bold text-white mt-1 tabular-nums">{allImagesCount}</span>
         </div>
       </div>
 
@@ -474,22 +493,26 @@ export default function BackupView({
               </span>
             </div>
 
-            <div className="grid grid-cols-4 gap-2 text-center">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
               <div className="bg-zinc-900 p-2 rounded-xl border border-zinc-800">
                 <span className="text-xs text-zinc-400 block">{lang === 'zh' ? '档案' : 'Clients'}</span>
-                <span className="text-sm sm:text-base font-bold text-white mt-0.5">{parsedBackup.clients.length}</span>
+                <span className="text-sm sm:text-base font-bold text-white mt-0.5 tabular-nums">{parsedBackup.clients.length}</span>
               </div>
               <div className="bg-zinc-900 p-2 rounded-xl border border-zinc-800">
                 <span className="text-xs text-zinc-400 block">{lang === 'zh' ? '预约' : 'Bookings'}</span>
-                <span className="text-sm sm:text-base font-bold text-amber-400 mt-0.5">{(parsedBackup.appointments || []).length}</span>
+                <span className="text-sm sm:text-base font-bold text-amber-400 mt-0.5 tabular-nums">{(parsedBackup.appointments || []).length}</span>
               </div>
               <div className="bg-zinc-900 p-2 rounded-xl border border-zinc-800">
                 <span className="text-xs text-zinc-400 block">{lang === 'zh' ? '个案' : 'Cases'}</span>
-                <span className="text-sm sm:text-base font-bold text-sky-400 mt-0.5">{parsedBackup.cases.length}</span>
+                <span className="text-sm sm:text-base font-bold text-sky-400 mt-0.5 tabular-nums">{parsedBackup.cases.length}</span>
               </div>
               <div className="bg-zinc-900 p-2 rounded-xl border border-zinc-800">
                 <span className="text-xs text-zinc-400 block">{lang === 'zh' ? '笔记' : 'Notes'}</span>
-                <span className="text-sm sm:text-base font-bold text-emerald-400 mt-0.5">{parsedBackup.notes.length}</span>
+                <span className="text-sm sm:text-base font-bold text-emerald-400 mt-0.5 tabular-nums">{parsedBackup.notes.length}</span>
+              </div>
+              <div className="bg-zinc-900 p-2 rounded-xl border border-zinc-800 col-span-3 sm:col-span-1">
+                <span className="text-xs text-zinc-400 block">{lang === 'zh' ? '记账' : 'Ledger'}</span>
+                <span className="text-sm sm:text-base font-bold text-purple-300 mt-0.5 tabular-nums">{(parsedBackup.accounting || []).length}</span>
               </div>
             </div>
 
@@ -771,7 +794,7 @@ export default function BackupView({
 
             {restoreMode === 'overwrite' && (
               <div className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2.5 py-1.5">
-                注意：.db 仅包含命盘档案，选择“全部覆盖”将会替换现有档案并清空现有个案/笔记/预约。若要保留现有数据请选择“合并到现有档案库”。
+                注意：.db 仅包含命盘档案，选择“全部覆盖”将会替换现有档案并清空现有个案/笔记/预约/记账。若要保留现有数据请选择“合并到现有档案库”。
               </div>
             )}
 
