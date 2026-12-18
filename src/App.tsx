@@ -4221,43 +4221,67 @@ export default function App() {
                     </div>
 
                     {/* 2-Year Monthly Forecast Controls */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3 px-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-black text-white uppercase tracking-wider">流月走势 (2年数据)</span>
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-gold/15 text-gold font-bold border border-gold/30">
-                          {numerologyYear}年 ~ {numerologyYear + 1}年
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-xs">
-                        <span className="hidden sm:inline text-[10px] text-zinc-500 mr-1">👉 向右滑动查看明年12个月</span>
-                        <button
-                          type="button"
-                          onClick={() => setNumerologyYear(prev => prev - 1)}
-                          className="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white font-bold text-[10px] border border-zinc-700 transition-colors cursor-pointer"
-                          title="查看前一年"
-                        >
-                          ◀ {numerologyYear - 1}年
-                        </button>
-                        {numerologyYear !== new Date().getFullYear() && (
-                          <button
-                            type="button"
-                            onClick={() => setNumerologyYear(new Date().getFullYear())}
-                            className="px-2 py-1 rounded bg-gold/10 hover:bg-gold/20 text-gold font-bold text-[10px] border border-gold/30 transition-colors cursor-pointer"
-                            title="重置为当前年份"
-                          >
-                            今年
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setNumerologyYear(prev => prev + 1)}
-                          className="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white font-bold text-[10px] border border-zinc-700 transition-colors cursor-pointer"
-                          title="查看后一年"
-                        >
-                          {numerologyYear + 1}年 ▶
-                        </button>
-                      </div>
-                    </div>
+                    {(() => {
+                      const todayNow = new Date();
+                      const todayCore = getRootDigit(birthDate);
+                      const todayFlowDay =
+                        todayCore > 0
+                          ? getRootDigit(
+                              todayCore +
+                                getRootDigit(todayNow.getFullYear()) +
+                                getRootDigit(todayNow.getMonth() + 1) +
+                                getRootDigit(todayNow.getDate())
+                            )
+                          : 0;
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 px-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-black text-white uppercase tracking-wider whitespace-nowrap">流月走势 (2年数据)</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-gold/15 text-gold font-bold border border-gold/30 whitespace-nowrap">
+                              {numerologyYear}年 ~ {numerologyYear + 1}年
+                            </span>
+                            {todayFlowDay > 0 && (
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/35 whitespace-nowrap"
+                                title={`${todayNow.getFullYear()}年${todayNow.getMonth() + 1}月${todayNow.getDate()}日 当天流日`}
+                              >
+                                <span>当天流日</span>
+                                <span className="font-mono font-black text-white leading-none">{todayFlowDay}</span>
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-xs">
+                            <span className="hidden sm:inline text-[10px] text-zinc-500 mr-1">👉 向右滑动查看明年12个月</span>
+                            <button
+                              type="button"
+                              onClick={() => setNumerologyYear(prev => prev - 1)}
+                              className="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white font-bold text-[10px] border border-zinc-700 transition-colors cursor-pointer"
+                              title="查看前一年"
+                            >
+                              ◀ {numerologyYear - 1}年
+                            </button>
+                            {numerologyYear !== new Date().getFullYear() && (
+                              <button
+                                type="button"
+                                onClick={() => setNumerologyYear(new Date().getFullYear())}
+                                className="px-2 py-1 rounded bg-gold/10 hover:bg-gold/20 text-gold font-bold text-[10px] border border-gold/30 transition-colors cursor-pointer"
+                                title="重置为当前年份"
+                              >
+                                今年
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setNumerologyYear(prev => prev + 1)}
+                              className="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white font-bold text-[10px] border border-zinc-700 transition-colors cursor-pointer"
+                              title="查看后一年"
+                            >
+                              {numerologyYear + 1}年 ▶
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     <div className="mb-8 overflow-x-auto pb-4 custom-scrollbar">
                       <table className="border-collapse border border-zinc-800 mx-auto min-w-full">

@@ -81,7 +81,7 @@ export default function AppointmentsView({
 }: AppointmentsViewProps) {
   const todayStr = useMemo(() => getTodayString(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-  const [activeTab, setActiveTab] = useState<'selected' | 'pending' | 'all' | 'completed'>('selected');
+  const [activeTab, setActiveTab] = useState<'selected' | 'pending' | 'completed'>('selected');
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [completedVisibleCount, setCompletedVisibleCount] = useState<number>(20);
@@ -501,7 +501,7 @@ export default function AppointmentsView({
               <button
                 type="button"
                 onClick={() => setActiveTab('selected')}
-                className={`min-h-[36px] md:min-h-[40px] px-3 py-1.5 md:px-4 md:py-2 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
+                className={`flex-1 sm:flex-none min-h-[36px] md:min-h-[40px] px-3 py-1.5 md:px-4 md:py-2 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
                   activeTab === 'selected'
                     ? 'bg-gold text-zinc-950 shadow-sm'
                     : 'text-zinc-400 hover:text-white'
@@ -513,7 +513,7 @@ export default function AppointmentsView({
               <button
                 type="button"
                 onClick={() => setActiveTab('pending')}
-                className={`min-h-[36px] md:min-h-[40px] px-3 py-1.5 md:px-4 md:py-2 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
+                className={`flex-1 sm:flex-none min-h-[36px] md:min-h-[40px] px-3 py-1.5 md:px-4 md:py-2 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
                   activeTab === 'pending'
                     ? 'bg-gold text-zinc-950 shadow-sm'
                     : 'text-zinc-400 hover:text-white'
@@ -524,23 +524,11 @@ export default function AppointmentsView({
 
               <button
                 type="button"
-                onClick={() => setActiveTab('all')}
-                className={`min-h-[36px] md:min-h-[40px] px-3 py-1.5 md:px-4 md:py-2 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
-                  activeTab === 'all'
-                    ? 'bg-gold text-zinc-950 shadow-sm'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                {lang === 'zh' ? '全部' : 'All'} ({appointments.length})
-              </button>
-
-              <button
-                type="button"
                 onClick={() => {
                   setActiveTab('completed');
                   setCompletedVisibleCount(20);
                 }}
-                className={`min-h-[36px] md:min-h-[40px] px-3 py-1.5 md:px-4 md:py-2 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
+                className={`flex-1 sm:flex-none min-h-[36px] md:min-h-[40px] px-3 py-1.5 md:px-4 md:py-2 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
                   activeTab === 'completed'
                     ? 'bg-gold text-zinc-950 shadow-sm'
                     : 'text-zinc-400 hover:text-white'

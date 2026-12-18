@@ -43,16 +43,42 @@ const PAYMENT_LABEL_MAP: Record<AccountingPaymentMethod, { zh: string; en: strin
   card: { zh: '刷卡', en: 'Card' },
 };
 
+export function roundMoney(n: number): number {
+  const rounded = Math.round((n + Number.EPSILON) * 100) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
 export function resolveAccountingGroup(entry: AccountingEntry): AccountingGroup {
-  if (entry.accountingGroup) return entry.accountingGroup;
-  const cat = entry.category.trim();
+  const cat = (entry.category || '').trim();
   if (entry.type === 'income') {
-    if (cat === '本金投入') return 'capital_in';
-    if (cat === '资产') return 'asset';
+    if (
+      entry.accountingGroup === 'revenue' ||
+      entry.accountingGroup === 'capital_in' ||
+      entry.accountingGroup === 'asset'
+    ) {
+      return entry.accountingGroup;
+    }
+    if (cat === '本金投入' || cat === '本金入款' || cat === '老板注资' || cat === '本金') {
+      return 'capital_in';
+    }
+    if (cat === '资产' || cat === '资产出售' || cat === '固定资产') {
+      return 'asset';
+    }
     return 'revenue';
   }
-  if (cat === '本金提款' || cat === '老板提款') return 'capital_out';
-  if (cat === '资产') return 'asset';
+  if (
+    entry.accountingGroup === 'expense' ||
+    entry.accountingGroup === 'capital_out' ||
+    entry.accountingGroup === 'asset'
+  ) {
+    return entry.accountingGroup;
+  }
+  if (cat === '本金提款' || cat === '老板提款' || cat === '提款') {
+    return 'capital_out';
+  }
+  if (cat === '资产' || cat === '固定资产') {
+    return 'asset';
+  }
   return 'expense';
 }
 
@@ -90,7 +116,7 @@ function formatMonthLabel(monthStr: string): string {
   return `${year} 年 ${month} 月`;
 }
 
-function getMonthEndDate(monthStr: string): string {
+export function getMonthEndDate(monthStr: string): string {
   const [y, m] = monthStr.split('-').map(Number);
   if (!y || !m) return monthStr;
   const lastDay = new Date(y, m, 0).getDate();
@@ -98,15 +124,16 @@ function getMonthEndDate(monthStr: string): string {
 }
 
 function formatAccountingRM(n: number): string {
-  const absVal = Math.abs(n).toLocaleString('en-US', {
+  const safe = roundMoney(n);
+  const absVal = Math.abs(safe).toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-  return n < 0 ? `(RM ${absVal})` : `RM ${absVal}`;
+  return safe < 0 ? `(RM ${absVal})` : `RM ${absVal}`;
 }
 
 function formatPct(value: number, total: number): string {
-  if (!total || total <= 0) return '0.0%';
+  if (!total || total <= 0) return '—';
   return `${((value / total) * 100).toFixed(1)}%`;
 }
 
@@ -174,35 +201,42 @@ export default function AccountingA4Modal({
     let assetInflow = 0;
 
     for (const e of filtered) {
+      const amt = Number.isFinite(Number(e.amount)) ? Number(e.amount) : 0;
       const grp = resolveAccountingGroup(e);
-      const label = e.category.trim() || '未分类';
+      const label = (e.category || '').trim() || '未分类';
       if (grp === 'revenue') {
-        totalRevenue += e.amount;
+        totalRevenue += amt;
         const prev = revMap.get(label) || { amount: 0, count: 0 };
-        revMap.set(label, { amount: prev.amount + e.amount, count: prev.count + 1 });
+        revMap.set(label, { amount: prev.amount + amt, count: prev.count + 1 });
       } else if (grp === 'expense') {
-        totalExpense += e.amount;
+        totalExpense += amt;
         const prev = expMap.get(label) || { amount: 0, count: 0 };
-        expMap.set(label, { amount: prev.amount + e.amount, count: prev.count + 1 });
+        expMap.set(label, { amount: prev.amount + amt, count: prev.count + 1 });
       } else if (grp === 'capital_in') {
-        capitalIn += e.amount;
+        capitalIn += amt;
       } else if (grp === 'capital_out') {
-        capitalOut += e.amount;
+        capitalOut += amt;
       } else if (grp === 'asset') {
-        if (e.type === 'expense') assetOutflow += e.amount;
-        else assetInflow += e.amount;
+        if (e.type === 'expense') assetOutflow += amt;
+        else assetInflow += amt;
       }
     }
 
     const revenueRows = Array.from(revMap.entries())
-      .map(([name, val]) => ({ name, ...val }))
+      .map(([name, val]) => ({ name, amount: roundMoney(val.amount), count: val.count }))
       .sort((a, b) => b.amount - a.amount);
 
     const expenseRows = Array.from(expMap.entries())
-      .map(([name, val]) => ({ name, ...val }))
+      .map(([name, val]) => ({ name, amount: roundMoney(val.amount), count: val.count }))
       .sort((a, b) => b.amount - a.amount);
 
-    const netProfit = totalRevenue - totalExpense;
+    totalRevenue = roundMoney(totalRevenue);
+    totalExpense = roundMoney(totalExpense);
+    capitalIn = roundMoney(capitalIn);
+    capitalOut = roundMoney(capitalOut);
+    assetOutflow = roundMoney(assetOutflow);
+    assetInflow = roundMoney(assetInflow);
+    const netProfit = roundMoney(totalRevenue - totalExpense);
     const periodTitle =
       pnlPeriod === 'month'
         ? `${formatMonthLabel(selectedMonth)} (Monthly)`
@@ -244,45 +278,67 @@ export default function AccountingA4Modal({
     let capitalOut = 0;
 
     for (const e of eligible) {
+      const amt = Number.isFinite(Number(e.amount)) ? Number(e.amount) : 0;
       const grp = resolveAccountingGroup(e);
-      const method = e.paymentMethod || 'cash';
+      const method: AccountingPaymentMethod =
+        e.paymentMethod === 'bank' ||
+        e.paymentMethod === 'ewallet' ||
+        e.paymentMethod === 'card'
+          ? e.paymentMethod
+          : 'cash';
       if (e.type === 'income') {
-        cashByMethod[method] += e.amount;
+        cashByMethod[method] += amt;
       } else {
-        cashByMethod[method] -= e.amount;
+        cashByMethod[method] -= amt;
       }
 
       if (grp === 'revenue') {
-        totalRevenue += e.amount;
+        totalRevenue += amt;
       } else if (grp === 'expense') {
-        totalExpense += e.amount;
+        totalExpense += amt;
       } else if (grp === 'capital_in') {
-        capitalIn += e.amount;
+        capitalIn += amt;
       } else if (grp === 'capital_out') {
-        capitalOut += e.amount;
+        capitalOut += amt;
       } else if (grp === 'asset') {
-        const cat = e.category.trim() || '固定与办公资产';
-        const delta = e.type === 'expense' ? e.amount : -e.amount;
+        const cat = (e.category || '').trim() || '固定与办公资产';
+        const delta = e.type === 'expense' ? amt : -amt;
         assetCategoryMap.set(cat, (assetCategoryMap.get(cat) || 0) + delta);
       }
     }
 
-    const totalCash =
-      cashByMethod.cash + cashByMethod.bank + cashByMethod.ewallet + cashByMethod.card;
+    cashByMethod.cash = roundMoney(cashByMethod.cash);
+    cashByMethod.bank = roundMoney(cashByMethod.bank);
+    cashByMethod.ewallet = roundMoney(cashByMethod.ewallet);
+    cashByMethod.card = roundMoney(cashByMethod.card);
 
-    const fixedAssetRows = Array.from(assetCategoryMap.entries())
-      .map(([name, netValue]) => ({ name, netValue }))
+    const totalCash = roundMoney(
+      cashByMethod.cash + cashByMethod.bank + cashByMethod.ewallet + cashByMethod.card
+    );
+
+    const allAssetValues = Array.from(assetCategoryMap.entries()).map(([name, rawVal]) => ({
+      name,
+      netValue: roundMoney(rawVal),
+    }));
+
+    const fixedAssetRows = allAssetValues
       .filter((r) => Math.abs(r.netValue) > 0.001)
       .sort((a, b) => b.netValue - a.netValue);
 
-    const totalFixedAssets = fixedAssetRows.reduce((acc, r) => acc + r.netValue, 0);
-    const totalAssets = totalCash + totalFixedAssets;
+    const totalFixedAssets = roundMoney(
+      allAssetValues.reduce((acc, r) => acc + r.netValue, 0)
+    );
+    const totalAssets = roundMoney(totalCash + totalFixedAssets);
 
     const totalLiabilities = 0;
-    const retainedEarnings = totalRevenue - totalExpense;
-    const totalEquity = capitalIn - capitalOut + retainedEarnings;
-    const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
-    const balanceDiff = Math.round((totalAssets - totalLiabilitiesAndEquity) * 100) / 100;
+    totalRevenue = roundMoney(totalRevenue);
+    totalExpense = roundMoney(totalExpense);
+    capitalIn = roundMoney(capitalIn);
+    capitalOut = roundMoney(capitalOut);
+    const retainedEarnings = roundMoney(totalRevenue - totalExpense);
+    const totalEquity = roundMoney(capitalIn - capitalOut + retainedEarnings);
+    const totalLiabilitiesAndEquity = roundMoney(totalLiabilities + totalEquity);
+    const balanceDiff = roundMoney(totalAssets - totalLiabilitiesAndEquity);
 
     return {
       cutoffDate,
@@ -739,7 +795,9 @@ export default function AccountingA4Modal({
                         Total Operating Expenses / 营业总开销
                       </td>
                       <td className="py-3 px-2 text-right font-mono text-rose-800 text-sm">
-                        ({formatAccountingRM(pnlData.totalExpense)})
+                        {pnlData.totalExpense > 0
+                          ? `(${formatAccountingRM(pnlData.totalExpense)})`
+                          : formatAccountingRM(0)}
                       </td>
                     </tr>
                   </tbody>
@@ -753,7 +811,7 @@ export default function AccountingA4Modal({
                     NET PROFIT / (LOSS) FOR THE PERIOD · 本期净利润 / (亏损)
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    Operating Revenue minus Operating Expenses (Accrual / Cash Ledger Summary)
+                    Operating Revenue minus Operating Expenses (Cash-Basis Ledger · 现金收付制损益)
                   </div>
                 </div>
                 <div

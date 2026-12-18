@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Menu,
   Plus,
@@ -19,6 +19,7 @@ import {
   TrendingUp,
   Scale,
   Lock,
+  Calendar,
 } from 'lucide-react';
 import type {
   AccountingEntry,
@@ -33,6 +34,9 @@ import LanguageToggle from './LanguageToggle';
 import AccountingA4Modal, {
   type A4ReportMode,
   resolveAccountingGroup,
+  getGroupLabelZh,
+  getMonthEndDate,
+  roundMoney,
 } from './AccountingA4Modal';
 
 interface AccountingViewProps {
@@ -117,17 +121,13 @@ function formatDateDMY(dateStr: string): string {
 }
 
 function formatMoney(n: number): string {
-  return `RM ${n.toLocaleString('en-US', {
+  const safe = roundMoney(n);
+  const abs = Math.abs(safe);
+  const formatted = abs.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  })}`;
-}
-
-function formatMoneyCompact(n: number): string {
-  return `RM ${n.toLocaleString('en-US', {
-    minimumFractionDigits: n % 1 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}`;
+  });
+  return safe < 0 ? `-RM ${formatted}` : `RM ${formatted}`;
 }
 
 function generateReceiptNo(dateStr: string, existing: AccountingEntry[]): string {
@@ -189,9 +189,11 @@ export default function AccountingView({
   const currentMonthPrefix = todayStr.slice(0, 7);
 
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthPrefix);
+  const [selectedDateFilter, setSelectedDateFilter] = useState<string>('');
   const [typeFilter, setTypeFilter] = useState<'all' | AccountingType>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const dateFilterInputRef = useRef<HTMLInputElement | null>(null);
 
   // Entry Modal State
   const [isEntryModalOpen, setIsEntryModalOpen] = useState(false);
@@ -213,43 +215,76 @@ export default function AccountingView({
   const [receiptEntry, setReceiptEntry] = useState<AccountingEntry | null>(null);
   const [billPreviewEntry, setBillPreviewEntry] = useState<AccountingEntry | null>(null);
 
-  // Top Dashboard KPIs (本月业绩 / 今日业绩)
-  const { currentMonthRevenue, todayRevenue } = useMemo(() => {
-    let monthSum = 0;
-    let todaySum = 0;
+  // Top Dashboard KPIs (本月业绩 / 今月盈利 — 严格遵循会计准则，仅计入营业收入与营业开销，排除本金及资产)
+  const { currentMonthRevenue, currentMonthNetProfit } = useMemo(() => {
+    let monthRev = 0;
+    let monthExp = 0;
     for (const e of entries) {
-      if (e.type !== 'income') continue;
-      if (e.date === todayStr) todaySum += e.amount;
-      if (e.date.startsWith(currentMonthPrefix)) monthSum += e.amount;
-    }
-    return { currentMonthRevenue: monthSum, todayRevenue: todaySum };
-  }, [entries, todayStr, currentMonthPrefix]);
-
-  // Monthly totals (净额 does not deduct 本金提款)
-  const monthSummary = useMemo(() => {
-    let income = 0;
-    let expense = 0;
-    let netDeductExpense = 0;
-    for (const e of entries) {
-      if (!e.date.startsWith(selectedMonth)) continue;
+      if (!e.date.startsWith(currentMonthPrefix)) continue;
       const grp = resolveAccountingGroup(e);
-      if (e.type === 'income') {
-        income += e.amount;
-      } else {
-        expense += e.amount;
-        if (grp !== 'capital_out') {
-          netDeductExpense += e.amount;
+      const amt = Number.isFinite(Number(e.amount)) ? Number(e.amount) : 0;
+      if (grp === 'revenue') monthRev += amt;
+      else if (grp === 'expense') monthExp += amt;
+    }
+    const rev = roundMoney(monthRev);
+    const exp = roundMoney(monthExp);
+    return {
+      currentMonthRevenue: rev,
+      currentMonthNetProfit: roundMoney(rev - exp),
+    };
+  }, [entries, currentMonthPrefix]);
+
+  // Monthly P&L Summary (进账=营业收入, 出账=营业开销, 净额=营业净利) + Cumulative Cash & Bank Balances as of selectedMonth end
+  const monthSummary = useMemo(() => {
+    const cutoffDate = getMonthEndDate(selectedMonth);
+    let operatingIncome = 0;
+    let operatingExpense = 0;
+    let bankBalance = 0;
+    let cashBalance = 0;
+
+    for (const e of entries) {
+      const amt = Number.isFinite(Number(e.amount)) ? Number(e.amount) : 0;
+      const grp = resolveAccountingGroup(e);
+
+      // 1. 资金账户余额（资产负债表口径：截至该月末累计，所有实际资金进出均变动银行或现金余额）
+      if (e.date <= cutoffDate) {
+        const signed = e.type === 'income' ? amt : -amt;
+        if (e.paymentMethod === 'bank') {
+          bankBalance += signed;
+        } else if (e.paymentMethod === 'cash' || !e.paymentMethod) {
+          cashBalance += signed;
         }
       }
+
+      // 2. 当月损益统计（损益表口径：仅营业收入与营业开销计入当月进账/出账/净额）
+      if (!e.date.startsWith(selectedMonth)) continue;
+      if (grp === 'revenue') {
+        operatingIncome += amt;
+      } else if (grp === 'expense') {
+        operatingExpense += amt;
+      }
     }
-    return { income, expense, net: income - netDeductExpense };
+
+    const income = roundMoney(operatingIncome);
+    const expense = roundMoney(operatingExpense);
+    return {
+      income,
+      expense,
+      net: roundMoney(income - expense),
+      bank: roundMoney(bankBalance),
+      cash: roundMoney(cashBalance),
+    };
   }, [entries, selectedMonth]);
 
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return entries
       .filter(e => {
-        if (!e.date.startsWith(selectedMonth)) return false;
+        if (selectedDateFilter) {
+          if (e.date !== selectedDateFilter) return false;
+        } else if (!e.date.startsWith(selectedMonth)) {
+          return false;
+        }
         if (typeFilter !== 'all' && e.type !== typeFilter) return false;
         if (q) {
           const hit =
@@ -262,7 +297,7 @@ export default function AccountingView({
         return true;
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
-  }, [entries, selectedMonth, typeFilter, searchQuery]);
+  }, [entries, selectedMonth, selectedDateFilter, typeFilter, searchQuery]);
 
   const openNewEntry = (type: AccountingType) => {
     setEditingEntry(null);
@@ -285,7 +320,7 @@ export default function AccountingView({
     setEditingEntry(entry);
     setEntryType(entry.type);
     setEntryGroup(resolvedGroup);
-    setEntryAmount(String(entry.amount));
+    setEntryAmount(roundMoney(entry.amount).toFixed(2));
     setEntryCategory(
       resolvedGroup === 'capital_in'
         ? '本金投入'
@@ -425,13 +460,14 @@ export default function AccountingView({
 
   const handleExportCsv = () => {
     const rows = [
-      ['日期', '收据号', '类型', '分类', '金额', '方式', '客户', '备注'],
+      ['日期', '收据号', '类型', '会计科目', '分类', '金额', '方式', '客户', '备注'],
       ...filteredEntries.map(e => [
         e.date,
         e.receiptNumber || '',
         e.type === 'income' ? '进账' : '出账',
+        getGroupLabelZh(resolveAccountingGroup(e)),
         e.category,
-        String(e.amount),
+        roundMoney(e.amount).toFixed(2),
         PAYMENT_OPTIONS.find(p => p.value === e.paymentMethod)?.label || e.paymentMethod,
         e.clientName || '',
         (e.note || '').replace(/[\r\n,]/g, ' '),
@@ -482,23 +518,27 @@ export default function AccountingView({
         </div>
       </header>
 
-      {/* TOP SUMMARY: 1 ROW 2 COLUMNS (本月业绩 / 今日业绩) */}
+      {/* TOP SUMMARY: 1 ROW 2 COLUMNS (本月业绩 / 今月盈利) */}
       <div className="grid grid-cols-2 gap-2.5">
-        <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-1">
+        <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3 sm:p-4 flex flex-col gap-1 min-w-0">
           <span className="text-xs font-semibold text-zinc-400 whitespace-nowrap">
-            {lang === 'zh' ? '本月业绩' : 'Month'}
+            {lang === 'zh' ? '本月业绩' : 'Month Revenue'}
           </span>
-          <span className="text-lg sm:text-2xl font-black text-gold tabular-nums whitespace-nowrap truncate">
-            {formatMoneyCompact(currentMonthRevenue)}
+          <span className="text-[clamp(0.9rem,4.1vw,1.35rem)] sm:text-2xl leading-tight font-black tracking-tight text-emerald-400 tabular-nums whitespace-nowrap">
+            {formatMoney(currentMonthRevenue)}
           </span>
         </div>
 
-        <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-1">
+        <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3 sm:p-4 flex flex-col gap-1 min-w-0">
           <span className="text-xs font-semibold text-zinc-400 whitespace-nowrap">
-            {lang === 'zh' ? '今日业绩' : 'Today'}
+            {lang === 'zh' ? '今月盈利' : 'Month Profit'}
           </span>
-          <span className="text-lg sm:text-2xl font-black text-emerald-400 tabular-nums whitespace-nowrap truncate">
-            {formatMoneyCompact(todayRevenue)}
+          <span
+            className={`text-[clamp(0.9rem,4.1vw,1.35rem)] sm:text-2xl leading-tight font-black tracking-tight tabular-nums whitespace-nowrap ${
+              currentMonthNetProfit >= 0 ? 'text-gold' : 'text-rose-400'
+            }`}
+          >
+            {formatMoney(currentMonthNetProfit)}
           </span>
         </div>
       </div>
@@ -552,11 +592,14 @@ export default function AccountingView({
       </div>
 
       {/* MONTH PICKER + MONTHLY TOTALS */}
-      <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-3 flex flex-col gap-2.5">
+      <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl px-2.5 py-3 sm:p-3 flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setSelectedMonth(m => shiftMonth(m, -1))}
+            onClick={() => {
+              setSelectedDateFilter('');
+              setSelectedMonth(m => shiftMonth(m, -1));
+            }}
             className="w-8 h-8 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -566,90 +609,178 @@ export default function AccountingView({
           </span>
           <button
             type="button"
-            onClick={() => setSelectedMonth(m => shiftMonth(m, 1))}
+            onClick={() => {
+              setSelectedDateFilter('');
+              setSelectedMonth(m => shiftMonth(m, 1));
+            }}
             className="w-8 h-8 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 text-center pt-2 border-t border-zinc-800/80">
-          <div className="flex flex-col">
+        <div className="grid grid-cols-3 gap-1 sm:gap-2 text-center pt-2 border-t border-zinc-800/80">
+          <div className="flex flex-col min-w-0">
             <span className="text-[11px] text-zinc-400 whitespace-nowrap">进账</span>
-            <span className="text-xs sm:text-sm font-bold text-emerald-400 tabular-nums whitespace-nowrap truncate">
-              {formatMoneyCompact(monthSummary.income)}
+            <span className="text-[clamp(10.5px,3vw,14px)] leading-tight font-bold tracking-tight text-emerald-400 tabular-nums whitespace-nowrap">
+              {formatMoney(monthSummary.income)}
             </span>
           </div>
-          <div className="flex flex-col">
+          <div className="flex flex-col min-w-0">
             <span className="text-[11px] text-zinc-400 whitespace-nowrap">出账</span>
-            <span className="text-xs sm:text-sm font-bold text-rose-400 tabular-nums whitespace-nowrap truncate">
-              {formatMoneyCompact(monthSummary.expense)}
+            <span className="text-[clamp(10.5px,3vw,14px)] leading-tight font-bold tracking-tight text-rose-400 tabular-nums whitespace-nowrap">
+              {formatMoney(monthSummary.expense)}
             </span>
           </div>
-          <div className="flex flex-col">
+          <div className="flex flex-col min-w-0">
             <span className="text-[11px] text-zinc-400 whitespace-nowrap">净额</span>
-            <span className={`text-xs sm:text-sm font-bold tabular-nums whitespace-nowrap truncate ${monthSummary.net >= 0 ? 'text-gold' : 'text-rose-400'}`}>
-              {formatMoneyCompact(monthSummary.net)}
+            <span
+              className={`text-[clamp(10.5px,3vw,14px)] leading-tight font-bold tracking-tight tabular-nums whitespace-nowrap ${
+                monthSummary.net >= 0 ? 'text-gold' : 'text-rose-400'
+              }`}
+            >
+              {formatMoney(monthSummary.net)}
+            </span>
+          </div>
+        </div>
+
+        {/* 银行 & 现金 资金结余（截至该月末，与上方样式保持一致无额外边框） */}
+        <div className="grid grid-cols-2 gap-2 text-center pt-2 border-t border-zinc-800/80">
+          <div className="flex flex-col min-w-0">
+            <span className="text-[11px] text-zinc-400 whitespace-nowrap">银行</span>
+            <span
+              className={`text-[clamp(10.5px,3vw,14px)] leading-tight font-bold tracking-tight tabular-nums whitespace-nowrap ${
+                monthSummary.bank >= 0 ? 'text-sky-400' : 'text-rose-400'
+              }`}
+            >
+              {formatMoney(monthSummary.bank)}
+            </span>
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span className="text-[11px] text-zinc-400 whitespace-nowrap">现金</span>
+            <span
+              className={`text-[clamp(10.5px,3vw,14px)] leading-tight font-bold tracking-tight tabular-nums whitespace-nowrap ${
+                monthSummary.cash >= 0 ? 'text-sky-400' : 'text-rose-400'
+              }`}
+            >
+              {formatMoney(monthSummary.cash)}
             </span>
           </div>
         </div>
       </div>
 
       {/* FILTER + SEARCH */}
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 p-1 rounded-xl shrink-0">
-          {(
-            [
-              ['all', '全部'],
-              ['income', '进账'],
-              ['expense', '出账'],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => setTypeFilter(val)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                typeFilter === val
-                  ? 'bg-gold text-zinc-950'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 p-1 rounded-xl shrink-0">
+            {(
+              [
+                ['all', '全部'],
+                ['income', '进账'],
+                ['expense', '出账'],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setTypeFilter(val)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                  typeFilter === val
+                    ? 'bg-gold text-zinc-950'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="搜分类 / 客户 / 收据号"
+              className="w-full pl-8 pr-9 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-gold/50"
+            />
+            <div
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer"
+              title="按日期筛选"
+              onClick={() => {
+                const input = dateFilterInputRef.current;
+                if (!input) return;
+                if (typeof (input as any).showPicker === 'function') {
+                  try {
+                    (input as any).showPicker();
+                  } catch {
+                    input.focus();
+                  }
+                } else {
+                  input.focus();
+                }
+              }}
             >
-              {label}
-            </button>
-          ))}
+              <Calendar
+                className={`w-4 h-4 pointer-events-none ${
+                  selectedDateFilter ? 'text-gold' : 'text-zinc-400'
+                }`}
+              />
+              <input
+                ref={dateFilterInputRef}
+                type="date"
+                value={selectedDateFilter}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedDateFilter(val);
+                  if (val && val.length >= 7) {
+                    setSelectedMonth(val.slice(0, 7));
+                  }
+                }}
+                aria-label="选择日期筛选"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer [color-scheme:dark]"
+              />
+            </div>
+          </div>
         </div>
 
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            placeholder="搜分类 / 客户 / 收据号"
-            className="w-full pl-8 pr-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-gold/50"
-          />
-        </div>
+        {selectedDateFilter && (
+          <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-gold/10 border border-gold/30 text-xs">
+            <span className="text-gold font-bold flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 shrink-0" />
+              <span>已选日期：{formatDateDMY(selectedDateFilter)}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedDateFilter('')}
+              className="text-zinc-300 hover:text-white flex items-center gap-0.5 font-bold cursor-pointer whitespace-nowrap"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>清除</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* LEDGER LIST (SPACIOUS 2-ROW LAYOUT SO TEXT NEVER SQUISHES) */}
       {filteredEntries.length === 0 ? (
         <div className="bg-zinc-900/40 border border-zinc-800/80 rounded-2xl py-10 text-center text-xs text-zinc-500">
-          本月暂无记录
+          {selectedDateFilter ? `${formatDateDMY(selectedDateFilter)} 暂无记录` : '本月暂无记录'}
         </div>
       ) : (
         <div className="flex flex-col gap-2.5">
           {filteredEntries.map(entry => {
             const payLabel = PAYMENT_LABEL_MAP[entry.paymentMethod] || '现金';
+            const grp = resolveAccountingGroup(entry);
             const isConfirmingDel = confirmDeleteId === entry.id;
             return (
               <div
                 key={entry.id}
-                className="bg-zinc-900/75 border border-zinc-800 rounded-2xl px-4 py-3.5 flex flex-col gap-2.5"
+                className="bg-zinc-900/75 border border-zinc-800 rounded-2xl px-3.5 sm:px-4 py-3.5 flex flex-col gap-2.5"
               >
                 {/* Row 1: Badge + Category + Client | Amount */}
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2 sm:gap-3">
+                  <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
                     <span
                       className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-black shrink-0 ${
                         entry.type === 'income'
@@ -660,12 +791,23 @@ export default function AccountingView({
                       {entry.type === 'income' ? '进' : '出'}
                     </span>
 
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span className="text-sm sm:text-base font-bold text-white whitespace-nowrap shrink-0">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <span className="text-sm sm:text-base font-bold text-white whitespace-nowrap truncate">
                         {entry.category}
                       </span>
+                      {(grp === 'capital_in' || grp === 'capital_out' || grp === 'asset') && (
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${
+                            grp === 'asset'
+                              ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                              : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                          }`}
+                        >
+                          {grp === 'asset' ? '资产' : '权益'}
+                        </span>
+                      )}
                       {entry.clientName && (
-                        <span className="text-xs sm:text-sm text-zinc-300 truncate">
+                        <span className="text-xs sm:text-sm text-zinc-300 truncate min-w-0">
                           {entry.clientName}
                         </span>
                       )}
@@ -673,11 +815,11 @@ export default function AccountingView({
                   </div>
 
                   <span
-                    className={`text-base font-black font-mono tabular-nums whitespace-nowrap shrink-0 ${
+                    className={`text-sm sm:text-base font-black tracking-tight tabular-nums whitespace-nowrap shrink-0 ${
                       entry.type === 'income' ? 'text-emerald-400' : 'text-rose-400'
                     }`}
                   >
-                    {entry.type === 'income' ? '+' : '-'}{formatMoneyCompact(entry.amount)}
+                    {entry.type === 'income' ? '+' : '-'}{formatMoney(Math.abs(entry.amount))}
                   </span>
                 </div>
 
@@ -1033,7 +1175,7 @@ export default function AccountingView({
               <div className="flex items-center gap-2 min-w-0">
                 <ImageIcon className="w-4 h-4 text-sky-400 shrink-0" />
                 <span className="text-xs sm:text-sm font-bold text-white truncate">
-                  {billPreviewEntry.category} · {formatMoneyCompact(billPreviewEntry.amount)}
+                  {billPreviewEntry.category} · {formatMoney(billPreviewEntry.amount)}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
