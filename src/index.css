@@ -21,15 +21,16 @@
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    touch-action: pan-x pan-y;
   }
 
   body {
     @apply bg-app-bg text-[#e4e4e7] font-sans;
     -webkit-tap-highlight-color: transparent;
-    touch-action: manipulation;
+    touch-action: pan-x pan-y;
   }
 
-  /* Ensure inputs and buttons on mobile don't cause unexpected zoom or cramped text */
+  /* Ensure inputs and buttons on mobile don't trigger double-tap zoom */
   input, select, textarea, button {
     touch-action: manipulation;
   }
@@ -38,7 +39,7 @@
 @layer utilities {
   /* Safe Area Utility helpers */
   .pt-safe {
-    padding-top: max(3rem, calc(env(safe-area-inset-top, 0px) + 0.75rem));
+    padding-top: calc(env(safe-area-inset-top, 0px) + 0.625rem);
   }
   .pb-safe {
     padding-bottom: max(1.5rem, calc(env(safe-area-inset-bottom, 0px) + 1rem));
@@ -50,19 +51,19 @@
     padding-right: max(1rem, env(safe-area-inset-right, 0px));
   }
   .app-safe-header {
-    padding-top: max(3rem, calc(env(safe-area-inset-top, 0px) + 0.75rem));
+    padding-top: calc(env(safe-area-inset-top, 0px) + 0.625rem);
   }
   .app-safe-header-compact {
-    padding-top: max(2.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem));
+    padding-top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
   }
   .app-safe-header-luopan {
-    padding-top: max(2.5rem, calc(env(safe-area-inset-top, 0px) + 0.5rem));
+    padding-top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
   }
   @media (min-width: 1024px) {
     .app-safe-header,
     .app-safe-header-compact,
     .app-safe-header-luopan {
-      padding-top: 1.25rem;
+      padding-top: 0.75rem;
     }
   }
 

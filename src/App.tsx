@@ -2386,7 +2386,7 @@ export default function App() {
                 exit={{ x: '-100%' }}
                 transition={{ type: 'spring', damping: 25, stiffness: 200 }}
                 className="lg:hidden fixed top-0 left-0 bottom-0 w-[272px] bg-zinc-950 border-r border-zinc-900 z-[101] shadow-2xl px-4 pb-4 flex flex-col gap-3 overflow-hidden"
-                style={{ paddingTop: 'max(3.25rem, calc(env(safe-area-inset-top, 0px) + 1.5rem))', paddingBottom: 'max(1rem, calc(env(safe-area-inset-bottom, 0px) + 0.75rem))' }}
+                style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)', paddingBottom: 'max(1rem, calc(env(safe-area-inset-bottom, 0px) + 0.75rem))' }}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col">

@@ -210,10 +210,11 @@ export default function AccountingView({
   const [isUploadingBill, setIsUploadingBill] = useState(false);
   const [entryError, setEntryError] = useState<string | null>(null);
 
-  // A4 Report / Receipt & Bill Preview Modals
+  // A4 Report / Receipt & Bill Preview & Account Statement Modals
   const [a4ModalMode, setA4ModalMode] = useState<A4ReportMode | null>(null);
   const [receiptEntry, setReceiptEntry] = useState<AccountingEntry | null>(null);
   const [billPreviewEntry, setBillPreviewEntry] = useState<AccountingEntry | null>(null);
+  const [statementAccount, setStatementAccount] = useState<'bank' | 'cash' | null>(null);
 
   // Top Dashboard KPIs (本月业绩 / 今月盈利 — 严格遵循会计准则，仅计入营业收入与营业开销，排除本金及资产)
   const { currentMonthRevenue, currentMonthNetProfit } = useMemo(() => {
@@ -275,6 +276,65 @@ export default function AccountingView({
       cash: roundMoney(cashBalance),
     };
   }, [entries, selectedMonth]);
+
+  // Bank / Cash Monthly Statement with Opening Balance, In/Out, and Running Balance after each transaction
+  const accountStatement = useMemo(() => {
+    if (!statementAccount) return null;
+    const monthStart = `${selectedMonth}-01`;
+    let opening = 0;
+    const monthTx: AccountingEntry[] = [];
+
+    for (const e of entries) {
+      const matchesAccount =
+        statementAccount === 'bank'
+          ? e.paymentMethod === 'bank'
+          : e.paymentMethod === 'cash' || !e.paymentMethod;
+      if (!matchesAccount) continue;
+
+      const amt = Number.isFinite(Number(e.amount)) ? Number(e.amount) : 0;
+      if (e.date < monthStart) {
+        opening += e.type === 'income' ? amt : -amt;
+      } else if (e.date.startsWith(selectedMonth)) {
+        monthTx.push(e);
+      }
+    }
+
+    monthTx.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+
+    const openingBalance = roundMoney(opening);
+    let running = openingBalance;
+    let totalIn = 0;
+    let totalOut = 0;
+
+    const rows = monthTx.map(e => {
+      const amt = Number.isFinite(Number(e.amount)) ? roundMoney(Number(e.amount)) : 0;
+      const inAmount = e.type === 'income' ? amt : 0;
+      const outAmount = e.type === 'expense' ? amt : 0;
+      totalIn += inAmount;
+      totalOut += outAmount;
+      running = roundMoney(running + inAmount - outAmount);
+      return {
+        entry: e,
+        group: resolveAccountingGroup(e),
+        inAmount,
+        outAmount,
+        balanceAfter: running,
+      };
+    });
+
+    const sumIn = roundMoney(totalIn);
+    const sumOut = roundMoney(totalOut);
+    const closingBalance = roundMoney(openingBalance + sumIn - sumOut);
+
+    return {
+      account: statementAccount,
+      openingBalance,
+      totalIn: sumIn,
+      totalOut: sumOut,
+      closingBalance,
+      rows,
+    };
+  }, [entries, selectedMonth, statementAccount]);
 
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -489,8 +549,7 @@ export default function AccountingView({
     <div className="max-w-[760px] mx-auto flex flex-col gap-3.5 pb-16">
       {/* HEADER */}
       <header
-        className="sticky top-0 z-40 -mx-4 sm:-mx-8 px-4 sm:px-8 pt-12 sm:pt-12 pb-2.5 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between"
-        style={{ paddingTop: 'max(3rem, calc(env(safe-area-inset-top, 0px) + 0.75rem))' }}
+        className="sticky top-0 z-40 -mx-4 sm:-mx-8 px-4 sm:px-8 app-safe-header pb-2.5 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between"
       >
         <div className="flex items-center gap-2.5">
           <button
@@ -646,7 +705,7 @@ export default function AccountingView({
 
         {/* 银行 & 现金 资金结余（截至该月末，与上方样式保持一致无额外边框） */}
         <div className="grid grid-cols-2 gap-2 text-center pt-2 border-t border-zinc-800/80">
-          <div className="flex flex-col min-w-0">
+          <div className="flex flex-col items-center gap-0.5 min-w-0">
             <span className="text-[11px] text-zinc-400 whitespace-nowrap">银行</span>
             <span
               className={`text-[clamp(10.5px,3vw,14px)] leading-tight font-bold tracking-tight tabular-nums whitespace-nowrap ${
@@ -655,8 +714,15 @@ export default function AccountingView({
             >
               {formatMoney(monthSummary.bank)}
             </span>
+            <button
+              type="button"
+              onClick={() => setStatementAccount('bank')}
+              className="mt-1 px-3 py-0.5 rounded-md bg-zinc-700/45 hover:bg-zinc-600/55 active:scale-[0.98] text-[10px] font-bold text-zinc-300 hover:text-white whitespace-nowrap cursor-pointer transition-all"
+            >
+              查看流水
+            </button>
           </div>
-          <div className="flex flex-col min-w-0">
+          <div className="flex flex-col items-center gap-0.5 min-w-0">
             <span className="text-[11px] text-zinc-400 whitespace-nowrap">现金</span>
             <span
               className={`text-[clamp(10.5px,3vw,14px)] leading-tight font-bold tracking-tight tabular-nums whitespace-nowrap ${
@@ -665,6 +731,13 @@ export default function AccountingView({
             >
               {formatMoney(monthSummary.cash)}
             </span>
+            <button
+              type="button"
+              onClick={() => setStatementAccount('cash')}
+              className="mt-1 px-3 py-0.5 rounded-md bg-zinc-700/45 hover:bg-zinc-600/55 active:scale-[0.98] text-[10px] font-bold text-zinc-300 hover:text-white whitespace-nowrap cursor-pointer transition-all"
+            >
+              查看流水
+            </button>
           </div>
         </div>
       </div>
@@ -1207,7 +1280,160 @@ export default function AccountingView({
         </div>
       )}
 
-      {/* MODAL 3: A4 RECEIPT / PNL / BALANCE SHEET PREVIEW & EXPORT */}
+      {/* MODAL 3: BANK / CASH MONTHLY STATEMENT (FULL SCREEN) */}
+      {accountStatement && (
+        <div className="fixed inset-0 z-[115] bg-zinc-950 flex flex-col">
+          {/* Header */}
+          <div className="px-4 app-safe-header pb-3 border-b border-zinc-800 bg-zinc-900/90 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              {accountStatement.account === 'bank' ? (
+                <Landmark className="w-4 h-4 text-sky-400 shrink-0" />
+              ) : (
+                <Banknote className="w-4 h-4 text-sky-400 shrink-0" />
+              )}
+              <div className="flex flex-col min-w-0">
+                <h2 className="text-sm sm:text-base font-bold text-white leading-tight whitespace-nowrap">
+                  {accountStatement.account === 'bank' ? '银行流水' : '现金流水'}
+                </h2>
+                <span className="text-[11px] text-zinc-400 leading-tight whitespace-nowrap">
+                  {formatMonthLabel(selectedMonth)}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setStatementAccount('bank')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                    accountStatement.account === 'bank'
+                      ? 'bg-sky-500/20 text-sky-400'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  银行
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatementAccount('cash')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                    accountStatement.account === 'cash'
+                      ? 'bg-sky-500/20 text-sky-400'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  现金
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setStatementAccount(null)}
+                className="w-8 h-8 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Transaction List */}
+          <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/70">
+            {accountStatement.rows.length === 0 ? (
+              <div className="py-12 text-center text-xs text-zinc-500">
+                本月暂无{accountStatement.account === 'bank' ? '银行' : '现金'}流水
+              </div>
+            ) : (
+              accountStatement.rows.map(row => {
+                const { entry, group, inAmount, outAmount, balanceAfter } = row;
+                const isInflow = inAmount > 0;
+                const meta = [entry.clientName, entry.note].filter(Boolean).join(' · ');
+                return (
+                  <div
+                    key={entry.id}
+                    className={`px-4 py-3 border-l-[3px] flex items-center justify-between gap-3 ${
+                      isInflow
+                        ? 'border-l-emerald-500 bg-emerald-500/[0.04]'
+                        : 'border-l-rose-500 bg-rose-500/[0.04]'
+                    }`}
+                  >
+                    {/* Left: Category + Tag + Client/Note + Date */}
+                    <div className="flex flex-col gap-1 min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm font-bold text-white whitespace-nowrap truncate">
+                          {entry.category}
+                        </span>
+                        {(group === 'capital_in' || group === 'capital_out' || group === 'asset') && (
+                          <span
+                            className={`text-[9px] font-bold px-1 py-0.5 rounded border shrink-0 whitespace-nowrap ${
+                              group === 'asset'
+                                ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                                : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                            }`}
+                          >
+                            {group === 'asset' ? '资产' : '权益'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 min-w-0">
+                        <span className="font-mono text-zinc-400 whitespace-nowrap shrink-0">
+                          {formatDateDMY(entry.date)}
+                        </span>
+                        {meta && (
+                          <>
+                            <span className="text-zinc-600 shrink-0">·</span>
+                            <span className="truncate min-w-0">{meta}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Right: Inflow/Outflow Amount + Running Balance */}
+                    <div className="flex flex-col items-end gap-0.5 shrink-0 text-right tabular-nums">
+                      <span
+                        className={`text-sm sm:text-base font-black tracking-tight whitespace-nowrap ${
+                          isInflow ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {isInflow ? `+${formatMoney(inAmount)}` : `-${formatMoney(outAmount)}`}
+                      </span>
+                      <span className="text-[11px] whitespace-nowrap">
+                        <span className="text-zinc-500 mr-1">余额</span>
+                        <span
+                          className={`font-bold tracking-tight ${
+                            balanceAfter >= 0 ? 'text-sky-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {formatMoney(balanceAfter)}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Footer: Closing Balance */}
+          <div
+            className="px-4 py-3 border-t border-zinc-800 bg-zinc-900/90 flex items-center justify-between gap-2 text-xs shrink-0"
+            style={{ paddingBottom: 'max(0.75rem, calc(env(safe-area-inset-bottom, 0px) + 0.5rem))' }}
+          >
+            <span className="font-bold text-zinc-300 whitespace-nowrap">
+              期末结余（共 {accountStatement.rows.length} 笔）
+            </span>
+            <span
+              className={`text-sm sm:text-base font-black tabular-nums whitespace-nowrap ${
+                accountStatement.closingBalance >= 0 ? 'text-sky-400' : 'text-rose-400'
+              }`}
+            >
+              {formatMoney(accountStatement.closingBalance)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: A4 RECEIPT / PNL / BALANCE SHEET PREVIEW & EXPORT */}
       {a4ModalMode && (a4ModalMode !== 'receipt' || receiptEntry) && (
         <AccountingA4Modal
           mode={a4ModalMode}
