@@ -53,7 +53,8 @@ import {
   SquarePen,
   CircleDollarSign,
   Wallet,
-  Eye
+  Eye,
+  Megaphone
 } from 'lucide-react';
 import * as Astronomy from 'astronomy-engine';
 import { clsx, type ClassValue } from 'clsx';
@@ -80,6 +81,7 @@ import PdfShareModal from './components/PdfShareModal';
 import LuopanView from './components/LuopanView';
 import FormulaEngineView from './components/FormulaEngineView';
 import AccountingView from './components/AccountingView';
+import FbAdsView from './components/FbAdsView';
 import { playReminderBellSound } from './utils/bellSound';
 
 // --- Types ---
@@ -655,7 +657,7 @@ function DestinyCard({ client, onReplace }: { client: SavedClient, onReplace: ()
 
 // --- Main App ---
 export default function App() {
-  const [view, setView] = useState<'list' | 'form' | 'analyze' | 'cases' | 'notes' | 'backup' | 'appointments' | 'settings' | 'luopan' | 'formula' | 'accounting'>('list');
+  const [view, setView] = useState<'list' | 'form' | 'analyze' | 'cases' | 'notes' | 'backup' | 'appointments' | 'settings' | 'luopan' | 'formula' | 'accounting' | 'fbads'>('list');
   const [analyzeReturnView, setAnalyzeReturnView] = useState<'list' | 'form' | 'formula' | 'appointments' | 'cases'>('list');
   const returnScrollYRef = useRef<number>(0);
   const [formulaExpandedId, setFormulaExpandedId] = useState<string | null>(null);
@@ -2305,6 +2307,7 @@ export default function App() {
                 { id: 'list', label: lang === 'zh' ? '档案' : 'Archives', icon: Home, count: savedClients.length, onClick: () => setView('list') },
                 { id: 'formula', label: lang === 'zh' ? '大数据' : 'Data', icon: FolderKanban, count: 0, onClick: openFormulaView },
                 { id: 'accounting', label: lang === 'zh' ? '记账' : 'Accounts', icon: Wallet, count: 0, onClick: () => setView('accounting') },
+                { id: 'fbads', label: lang === 'zh' ? '广告' : 'Ads', icon: Megaphone, count: 0, onClick: () => setView('fbads') },
                 { id: 'luopan', label: lang === 'zh' ? '罗盘' : 'Luopan', icon: Compass, count: 0, onClick: () => setView('luopan') },
                 { id: 'appointments', label: lang === 'zh' ? '预约' : 'Bookings', icon: CalendarDays, count: appointments.length, onClick: () => setView('appointments') },
                 { id: 'cases', label: lang === 'zh' ? '个案' : 'Cases', icon: ClipboardList, count: cases.length, onClick: () => setView('cases') },
@@ -2461,6 +2464,22 @@ export default function App() {
                     <div className="flex items-center gap-3">
                       <Wallet className="w-[18px] h-[18px] shrink-0" />
                       <span>{lang === 'zh' ? '记账' : 'Accounts'}</span>
+                    </div>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setView('fbads');
+                      setIsSideMenuOpen(false);
+                    }}
+                    className={cn(
+                      "flex items-center justify-between px-3.5 py-2 rounded-xl transition-all font-bold text-[15px] min-h-[42px] cursor-pointer",
+                      view === 'fbads' ? "bg-gold text-zinc-950 shadow-md" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
+                    )}
+                  >
+                    <div className="flex items-center gap-3">
+                      <Megaphone className="w-[18px] h-[18px] shrink-0" />
+                      <span>{lang === 'zh' ? '广告' : 'Ads'}</span>
                     </div>
                   </button>
 
@@ -5965,6 +5984,15 @@ export default function App() {
           onDeleteEntry={handleDeleteAccountingEntry}
           onOpenMenu={() => setIsSideMenuOpen(true)}
           onNavigateToSettings={() => setView('settings')}
+          lang={lang}
+          onToggleLang={handleSetLang}
+        />
+      )}
+
+      {/* VIEW: FB ADS (FB 广告) */}
+      {view === 'fbads' && (
+        <FbAdsView
+          onOpenMenu={() => setIsSideMenuOpen(true)}
           lang={lang}
           onToggleLang={handleSetLang}
         />
