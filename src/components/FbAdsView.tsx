@@ -21,6 +21,8 @@ import {
   BarChart3,
   Layers,
   LayoutGrid,
+  Lock,
+  LogOut,
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
 import LanguageToggle from './LanguageToggle';
@@ -29,8 +31,78 @@ type ViewTab = 'overview' | 'ads' | 'trend' | 'placements';
 type AdFilter = 'all' | 'whatsapp' | 'video' | 'active' | 'paused';
 type TrendMetricKey = 'spend' | 'waConversations' | 'thruplay' | 'clicks' | 'impressions';
 
+type AuthState = 'checking' | 'setup_required' | 'login_required' | 'authenticated' | 'error';
+type DatePresetKey = 'today' | 'yesterday' | 'week' | '2weeks' | 'month';
+
+const AdsLangContext = React.createContext<AppLanguage>('zh');
 const HIDDEN_STORAGE_KEY = 'fb_ads_hidden_ids';
+const SESSION_TOKEN_KEY = 'fb_ads_session_token';
+const HOSTED_API_ORIGIN = 'https://acwdestiny.ai.studio';
 const NO_DATA = '无数据';
+
+function readStoredSessionToken(): string | null {
+  try {
+    return (
+      localStorage.getItem(SESSION_TOKEN_KEY) ||
+      sessionStorage.getItem(SESSION_TOKEN_KEY) ||
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function saveSessionToken(token: string, rememberMe: boolean) {
+  try {
+    localStorage.removeItem(SESSION_TOKEN_KEY);
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    if (rememberMe) {
+      localStorage.setItem(SESSION_TOKEN_KEY, token);
+    } else {
+      sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearStoredSessionToken() {
+  try {
+    localStorage.removeItem(SESSION_TOKEN_KEY);
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function getApiBaseUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const { protocol, hostname, port } = window.location;
+  const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  const isCapacitorNative =
+    typeof cap?.isNativePlatform === 'function' && cap.isNativePlatform();
+  const isApkOrigin =
+    isCapacitorNative ||
+    protocol === 'capacitor:' ||
+    protocol === 'file:' ||
+    protocol === 'ionic:' ||
+    hostname === 'appassets.androidplatform.net' ||
+    (hostname === 'localhost' && !port);
+  return isApkOrigin ? HOSTED_API_ORIGIN : '';
+}
+
+async function safeParseJson(res: Response): Promise<{ ok: boolean; data?: any; code?: 'NO_BACKEND' | 'INVALID_RESPONSE' }> {
+  const contentType = res.headers.get('content-type') || '';
+  const rawText = await res.text();
+  if (!rawText || !contentType.toLowerCase().includes('application/json')) {
+    return { ok: false, code: 'NO_BACKEND' };
+  }
+  try {
+    return { ok: true, data: JSON.parse(rawText) };
+  } catch {
+    return { ok: false, code: 'INVALID_RESPONSE' };
+  }
+}
 
 interface FbAdAccount {
   id: string;
@@ -145,12 +217,42 @@ interface FbAdsViewProps {
   onToggleLang?: (lang: AppLanguage) => void;
 }
 
-function getDefaultDateRange(): { since: string; until: string } {
+function toLocalDateStr(dt: Date): string {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getDatePresetRange(preset: DatePresetKey): { since: string; until: string } {
   const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return { since: `${y}-${m}-01`, until: `${y}-${m}-${d}` };
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (preset === 'today') {
+    const s = toLocalDateStr(today);
+    return { since: s, until: s };
+  }
+  if (preset === 'yesterday') {
+    const y = new Date(today);
+    y.setDate(y.getDate() - 1);
+    const s = toLocalDateStr(y);
+    return { since: s, until: s };
+  }
+  if (preset === 'week') {
+    const start = new Date(today);
+    start.setDate(start.getDate() - 6);
+    return { since: toLocalDateStr(start), until: toLocalDateStr(today) };
+  }
+  if (preset === '2weeks') {
+    const start = new Date(today);
+    start.setDate(start.getDate() - 13);
+    return { since: toLocalDateStr(start), until: toLocalDateStr(today) };
+  }
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  return { since: toLocalDateStr(monthStart), until: toLocalDateStr(today) };
+}
+
+function getDefaultDateRange(): { since: string; until: string } {
+  return getDatePresetRange('today');
 }
 
 function loadHiddenIds(): string[] {
@@ -262,14 +364,17 @@ function resolveStatusMeta(effectiveStatus: string): {
 }
 
 function MetricLabel({ en, zh, alignRight = false }: { en: string; zh: string; alignRight?: boolean }) {
+  const lang = React.useContext(AdsLangContext);
+  const primary = lang === 'zh' ? zh : en;
+  const secondary = lang === 'zh' ? en : zh;
   return (
     <span
       className={`inline-flex items-baseline gap-1 whitespace-nowrap min-w-0 ${
         alignRight ? 'justify-end' : ''
       }`}
     >
-      <span className="text-[11px] font-bold text-zinc-300 leading-none">{en}</span>
-      <span className="text-[9px] font-normal text-zinc-500 leading-none">{zh}</span>
+      <span className="text-[11px] font-bold text-zinc-300 leading-none">{primary}</span>
+      <span className="text-[9px] font-normal text-zinc-500 leading-none">{secondary}</span>
     </span>
   );
 }
@@ -340,7 +445,19 @@ export default function FbAdsView({
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
   const [copiedAi, setCopiedAi] = useState(false);
 
-  const [loading, setLoading] = useState(true);
+  const apiBaseUrl = useMemo(() => getApiBaseUrl(), []);
+  const [authState, setAuthState] = useState<AuthState>('checking');
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
+  const [signOutMenuOpen, setSignOutMenuOpen] = useState(false);
+  const signOutMenuRef = React.useRef<HTMLDivElement | null>(null);
+
+  const [loading, setLoading] = useState(false);
   const [configured, setConfigured] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [account, setAccount] = useState<FbAdAccount | null>(null);
@@ -375,56 +492,249 @@ export default function FbAdsView({
     });
   };
 
-  const fetchAds = useCallback(async (since: string, until: string, acctId?: string) => {
-    if (!since || !until) return;
-    if (since > until) {
-      setError('开始日期不能晚于结束日期');
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setSelectedDayIdx(null);
-    try {
-      const qs = new URLSearchParams({ since, until });
-      if (acctId) qs.set('account_id', acctId);
-      const res = await fetch(`/api/fb-ads?${qs.toString()}`);
-      const data: FbAdsApiResponse = await res.json();
-      if (!res.ok || !data.ok) {
-        if (data.configured === false) setConfigured(false);
-        throw new Error(data.error || '加载失败');
+  useEffect(() => {
+    if (!signOutMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (signOutMenuRef.current && !signOutMenuRef.current.contains(e.target as Node)) {
+        setSignOutMenuOpen(false);
       }
-      if (!data.configured) {
-        setConfigured(false);
-        setAccount(null);
-        setAccounts([]);
-        setSummary(null);
-        setComparison7d(null);
-        setAudience2027([]);
-        setAds([]);
-        setPlacements([]);
-        setDaily([]);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSignOutMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [signOutMenuOpen]);
+
+  const checkAuthStatus = useCallback(async () => {
+    setAuthState('checking');
+    setAuthError(null);
+    const savedToken = readStoredSessionToken();
+    try {
+      const res = await fetch(`${apiBaseUrl}/api/auth/status`, {
+        headers: savedToken ? { Authorization: `Bearer ${savedToken}` } : undefined,
+        cache: 'no-store',
+      });
+      const parsed = await safeParseJson(res);
+      if (!parsed.ok) {
+        throw new Error(parsed.code || 'INVALID_RESPONSE');
+      }
+      if (!res.ok || !parsed.data?.ok) {
+        throw new Error(parsed.data?.error || 'LOAD_FAILED');
+      }
+      if (parsed.data.mode === 'setup_required') {
+        clearStoredSessionToken();
+        setAuthToken(null);
+        setAuthState('setup_required');
+      } else if (parsed.data.authenticated && savedToken) {
+        setAuthToken(savedToken);
+        setAuthState('authenticated');
       } else {
-        setConfigured(true);
-        setAccount(data.account || null);
-        setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
-        setSummary(data.summary || null);
-        setComparison7d(data.comparison7d || null);
-        setAudience2027(Array.isArray(data.audience2027) ? data.audience2027 : []);
-        setAds(Array.isArray(data.ads) ? data.ads : []);
-        setPlacements(Array.isArray(data.placements) ? data.placements : []);
-        setDaily(Array.isArray(data.daily) ? data.daily : []);
-        if (data.error) setError(data.error);
+        if (savedToken) clearStoredSessionToken();
+        setAuthToken(null);
+        setAuthState('login_required');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '网络错误');
-    } finally {
-      setLoading(false);
+      setAuthError(err instanceof Error ? err.message : 'NETWORK_ERROR');
+      setAuthState('error');
     }
-  }, []);
+  }, [apiBaseUrl]);
 
   useEffect(() => {
-    fetchAds(startDate, endDate, selectedAccountId || undefined);
-  }, [startDate, endDate, selectedAccountId, fetchAds]);
+    checkAuthStatus();
+  }, [checkAuthStatus]);
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (authSubmitting) return;
+    setAuthError(null);
+
+    const isSetup = authState === 'setup_required';
+    if (isSetup) {
+      if (passwordInput.length < 8) {
+        setAuthError(lang === 'zh' ? '密码至少需要 8 位字符' : 'Password must be at least 8 characters');
+        return;
+      }
+      if (passwordInput !== confirmPasswordInput) {
+        setAuthError(lang === 'zh' ? '两次输入的密码不一致' : 'Passwords do not match');
+        return;
+      }
+    } else if (!passwordInput) {
+      setAuthError(lang === 'zh' ? '请输入密码' : 'Please enter your password');
+      return;
+    }
+
+    setAuthSubmitting(true);
+    try {
+      const endpoint = isSetup ? '/api/auth/setup' : '/api/auth/login';
+      const res = await fetch(`${apiBaseUrl}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: passwordInput, rememberMe }),
+        cache: 'no-store',
+      });
+      const parsed = await safeParseJson(res);
+      if (!parsed.ok) {
+        throw new Error(parsed.code || 'INVALID_RESPONSE');
+      }
+      if (!res.ok || !parsed.data?.ok || typeof parsed.data?.token !== 'string') {
+        if (parsed.data?.mode === 'setup_required') {
+          setAuthState('setup_required');
+        }
+        throw new Error(parsed.data?.error || 'LOAD_FAILED');
+      }
+
+      saveSessionToken(parsed.data.token, rememberMe);
+      setAuthToken(parsed.data.token);
+      setPasswordInput('');
+      setConfirmPasswordInput('');
+      setShowPassword(false);
+      setAuthState('authenticated');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'NETWORK_ERROR');
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const resetLocalSessionState = () => {
+    clearStoredSessionToken();
+    setSignOutMenuOpen(false);
+    setAuthToken(null);
+    setAccount(null);
+    setAccounts([]);
+    setSummary(null);
+    setComparison7d(null);
+    setAudience2027([]);
+    setAds([]);
+    setPlacements([]);
+    setDaily([]);
+    setError(null);
+    setAuthError(null);
+    setAuthState('login_required');
+  };
+
+  const handleLogout = async () => {
+    const currentToken = authToken || readStoredSessionToken();
+    resetLocalSessionState();
+    if (currentToken) {
+      try {
+        await fetch(`${apiBaseUrl}/api/auth/logout`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${currentToken}` },
+          cache: 'no-store',
+        });
+      } catch {
+        // Ignore network errors on logout
+      }
+    }
+  };
+
+  const handleLogoutAll = async () => {
+    const currentToken = authToken || readStoredSessionToken();
+    setSignOutMenuOpen(false);
+    if (currentToken) {
+      try {
+        const res = await fetch(`${apiBaseUrl}/api/auth/logout-all`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${currentToken}` },
+          cache: 'no-store',
+        });
+        resetLocalSessionState();
+        if (!res.ok) {
+          setAuthError(
+            lang === 'zh' ? '退出所有设备请求失败，请重试' : 'Failed to sign out all devices'
+          );
+        }
+        return;
+      } catch {
+        resetLocalSessionState();
+        setAuthError(
+          lang === 'zh' ? '网络错误，仅已退出当前设备' : 'Network error. Signed out of this device only.'
+        );
+        return;
+      }
+    }
+    resetLocalSessionState();
+  };
+
+  const fetchAds = useCallback(
+    async (since: string, until: string, acctId?: string) => {
+      if (!authToken || !since || !until) return;
+      if (since > until) {
+        setError('开始日期不能晚于结束日期');
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      setSelectedDayIdx(null);
+      try {
+        const qs = new URLSearchParams({ since, until });
+        if (acctId) qs.set('account_id', acctId);
+        const res = await fetch(`${apiBaseUrl}/api/fb-ads?${qs.toString()}`, {
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+          },
+          cache: 'no-store',
+        });
+        const parsed = await safeParseJson(res);
+        if (!parsed.ok) {
+          throw new Error(parsed.code || 'INVALID_RESPONSE');
+        }
+        const data = parsed.data as FbAdsApiResponse & { authRequired?: boolean };
+
+        if (res.status === 401 || data.authRequired) {
+          clearStoredSessionToken();
+          setAuthToken(null);
+          setAuthState('login_required');
+          setAuthError(lang === 'zh' ? '登录已过期，请重新登录' : 'Session expired. Please sign in again.');
+          return;
+        }
+
+        if (!res.ok || !data.ok) {
+          if (data.configured === false) setConfigured(false);
+          throw new Error(data.error || 'LOAD_FAILED');
+        }
+        if (!data.configured) {
+          setConfigured(false);
+          setAccount(null);
+          setAccounts([]);
+          setSummary(null);
+          setComparison7d(null);
+          setAudience2027([]);
+          setAds([]);
+          setPlacements([]);
+          setDaily([]);
+        } else {
+          setConfigured(true);
+          setAccount(data.account || null);
+          setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+          setSummary(data.summary || null);
+          setComparison7d(data.comparison7d || null);
+          setAudience2027(Array.isArray(data.audience2027) ? data.audience2027 : []);
+          setAds(Array.isArray(data.ads) ? data.ads : []);
+          setPlacements(Array.isArray(data.placements) ? data.placements : []);
+          setDaily(Array.isArray(data.daily) ? data.daily : []);
+          if (data.error) setError(data.error);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '网络错误');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [apiBaseUrl, authToken, lang]
+  );
+
+  useEffect(() => {
+    if (authState === 'authenticated' && authToken) {
+      fetchAds(startDate, endDate, selectedAccountId || undefined);
+    }
+  }, [authState, authToken, startDate, endDate, selectedAccountId, fetchAds]);
 
   const currency = account?.currency || 'MYR';
 
@@ -612,7 +922,17 @@ export default function FbAdsView({
   const formatTrendVal = (v: number | null) =>
     trendMetric === 'spend' ? fmtMoney(v, currency) : fmtInt(v);
 
+  const activeDatePreset = useMemo<DatePresetKey | null>(() => {
+    const keys: DatePresetKey[] = ['today', 'yesterday', 'week', '2weeks', 'month'];
+    for (const key of keys) {
+      const r = getDatePresetRange(key);
+      if (startDate === r.since && endDate === r.until) return key;
+    }
+    return null;
+  }, [startDate, endDate]);
+
   return (
+    <AdsLangContext.Provider value={lang}>
     <div className="max-w-[820px] mx-auto flex flex-col gap-3.5 pb-16">
       {/* HEADER */}
       <header className="sticky top-0 z-40 -mx-4 sm:-mx-8 px-4 sm:px-8 app-safe-header pb-2.5 bg-zinc-950/95 backdrop-blur-md border-b border-zinc-800/80 flex items-center justify-between gap-2">
@@ -630,7 +950,7 @@ export default function FbAdsView({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {configured && !loading && !error && (
+          {authState === 'authenticated' && configured && !loading && !error && (
             <button
               type="button"
               onClick={handleCopyForAi}
@@ -645,20 +965,229 @@ export default function FbAdsView({
               {copiedAi ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => fetchAds(startDate, endDate, selectedAccountId || undefined)}
-            disabled={loading}
-            className="w-9 h-9 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-60"
-            title="刷新"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-gold ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          {authState === 'authenticated' && (
+            <>
+              <button
+                type="button"
+                onClick={() => fetchAds(startDate, endDate, selectedAccountId || undefined)}
+                disabled={loading}
+                className="w-9 h-9 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-60"
+                title="刷新"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-gold ${loading ? 'animate-spin' : ''}`} />
+              </button>
+              <div className="relative" ref={signOutMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setSignOutMenuOpen(prev => !prev)}
+                  className={`w-9 h-9 rounded-xl bg-zinc-900 hover:bg-zinc-800 border flex items-center justify-center cursor-pointer transition-colors ${
+                    signOutMenuOpen
+                      ? 'border-rose-500/50 text-rose-300'
+                      : 'border-zinc-800 text-zinc-400 hover:text-rose-300'
+                  }`}
+                  title={lang === 'zh' ? '退出登录' : 'Sign out'}
+                  aria-label={lang === 'zh' ? '退出登录菜单' : 'Sign out menu'}
+                  aria-expanded={signOutMenuOpen}
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+                {signOutMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-48 rounded-xl bg-zinc-900 border border-zinc-800 shadow-2xl p-1.5 z-50 flex flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="w-full px-3 py-2 rounded-lg text-left text-xs font-bold text-zinc-200 hover:bg-zinc-800 hover:text-white flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <LogOut className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
+                      <span>{lang === 'zh' ? '退出登录' : 'Sign out'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLogoutAll}
+                      className="w-full px-3 py-2 rounded-lg text-left text-xs font-bold text-rose-300 hover:bg-rose-500/15 flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <Lock className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+                      <span>{lang === 'zh' ? '退出所有设备' : 'Sign out all devices'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
           {onToggleLang && <LanguageToggle lang={lang} onToggle={onToggleLang} />}
         </div>
       </header>
 
-      {/* DATE RANGE + ACCOUNT SWITCHER */}
+      {/* AUTH GATE: CHECKING */}
+      {authState === 'checking' && (
+        <div className="bg-zinc-900/40 border border-zinc-800/80 rounded-2xl py-16 flex items-center justify-center gap-2 text-xs text-zinc-400">
+          <Loader2 className="w-4 h-4 text-gold animate-spin shrink-0" />
+          <span className="whitespace-nowrap">
+            {lang === 'zh' ? '验证访问权限中...' : 'Checking access...'}
+          </span>
+        </div>
+      )}
+
+      {/* AUTH GATE: CONNECTION ERROR */}
+      {authState === 'error' && (
+        <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl px-4 py-4 flex items-center justify-between gap-3">
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <span className="text-xs font-bold text-rose-300 leading-relaxed break-words">
+              {authError === 'NO_BACKEND'
+                ? lang === 'zh'
+                  ? '无法连接后端服务器，请检查网络或确认 https://acwdestiny.ai.studio 已部署'
+                  : 'Cannot reach backend server. Check your connection or ensure https://acwdestiny.ai.studio is deployed.'
+                : authError === 'INVALID_RESPONSE'
+                ? lang === 'zh'
+                  ? '服务器返回格式异常，请稍后重试'
+                  : 'Invalid server response. Please try again.'
+                : authError || (lang === 'zh' ? '连接失败' : 'Connection failed')}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={checkAuthStatus}
+            className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-xs font-bold text-rose-200 whitespace-nowrap cursor-pointer shrink-0"
+          >
+            {lang === 'zh' ? '重试' : 'Retry'}
+          </button>
+        </div>
+      )}
+
+      {/* AUTH GATE: FIRST-RUN SETUP OR PASSWORD LOGIN */}
+      {(authState === 'setup_required' || authState === 'login_required') && (
+        <form
+          onSubmit={handleAuthSubmit}
+          className="bg-zinc-900/75 border border-zinc-800 rounded-2xl p-5 sm:p-6 flex flex-col gap-4 max-w-md mx-auto w-full mt-4"
+        >
+          <div className="flex flex-col items-center text-center gap-2">
+            <div className="w-11 h-11 rounded-2xl bg-gold/10 border border-gold/25 flex items-center justify-center">
+              <Lock className="w-5 h-5 text-gold" />
+            </div>
+            <h2 className="text-sm sm:text-base font-black text-white">
+              {authState === 'setup_required'
+                ? lang === 'zh'
+                  ? '首次设置广告查看密码'
+                  : 'Set Ads Access Password'
+                : lang === 'zh'
+                ? '输入密码查看广告数据'
+                : 'Sign In to View Ads'}
+            </h2>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              {authState === 'setup_required'
+                ? lang === 'zh'
+                  ? '设置至少 8 位密码以保护广告接口，建议同时在 Secrets 中配置 ADS_ADMIN_PASSWORD'
+                  : 'Create an 8+ character password to protect your Ads API. For persistence, also set ADS_ADMIN_PASSWORD in Secrets.'
+                : lang === 'zh'
+                ? '该接口受服务器登录保护，验证通过后才能读取广告数据'
+                : 'This endpoint requires server login before returning Ads data.'}
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={passwordInput}
+                onChange={e => setPasswordInput(e.target.value)}
+                placeholder={
+                  authState === 'setup_required'
+                    ? lang === 'zh'
+                      ? '设置密码（至少 8 位）'
+                      : 'New password (min 8 chars)'
+                    : lang === 'zh'
+                    ? '请输入密码'
+                    : 'Enter password'
+                }
+                autoComplete={authState === 'setup_required' ? 'new-password' : 'current-password'}
+                className="w-full h-11 pl-3.5 pr-10 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-gold/60"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(prev => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer p-1"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+
+            {authState === 'setup_required' && (
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={confirmPasswordInput}
+                onChange={e => setConfirmPasswordInput(e.target.value)}
+                placeholder={lang === 'zh' ? '再次确认密码' : 'Confirm password'}
+                autoComplete="new-password"
+                className="w-full h-11 px-3.5 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-gold/60"
+              />
+            )}
+
+            <label className="flex items-center justify-between gap-2 pt-0.5 px-0.5 cursor-pointer select-none">
+              <span className="flex items-center gap-2 text-xs font-bold text-zinc-200 whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={e => setRememberMe(e.target.checked)}
+                  className="w-4 h-4 rounded border-zinc-700 bg-zinc-950 accent-[#f59e0b] cursor-pointer"
+                />
+                <span>{lang === 'zh' ? '记住我' : 'Remember me'}</span>
+              </span>
+              <span className="text-[11px] text-zinc-500 whitespace-nowrap">
+                {rememberMe
+                  ? lang === 'zh'
+                    ? '30 天内保持登录'
+                    : 'Stay signed in 30 days'
+                  : lang === 'zh'
+                  ? '关闭应用后退出'
+                  : 'Until app closes'}
+              </span>
+            </label>
+          </div>
+
+          {authError && (
+            <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-bold text-rose-300 flex items-start gap-2">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span className="break-words">
+                {authError === 'NO_BACKEND'
+                  ? lang === 'zh'
+                    ? '无法连接后端服务器'
+                    : 'Cannot reach backend server'
+                  : authError === 'INVALID_RESPONSE'
+                  ? lang === 'zh'
+                    ? '服务器返回格式异常'
+                    : 'Invalid server response'
+                  : authError === 'LOAD_FAILED'
+                  ? lang === 'zh'
+                    ? '验证失败'
+                    : 'Verification failed'
+                  : authError}
+              </span>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={authSubmitting}
+            className="h-11 rounded-xl bg-gold hover:bg-amber-400 text-zinc-950 font-black text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
+          >
+            {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>
+              {authState === 'setup_required'
+                ? lang === 'zh'
+                  ? '保存并进入'
+                  : 'Save & Continue'
+                : lang === 'zh'
+                ? '登录'
+                : 'Sign In'}
+            </span>
+          </button>
+        </form>
+      )}
+
+      {/* DATE RANGE + ACCOUNT SWITCHER (AUTHENTICATED ONLY) */}
+      {authState === 'authenticated' && (
       <div className="flex flex-col gap-2">
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           <input
@@ -684,32 +1213,64 @@ export default function FbAdsView({
           />
         </div>
 
-        {configured && !loading && (account?.name || accounts.length > 1) && (
-          <div className="px-0.5 flex items-center justify-between gap-2 text-xs min-w-0">
-            {accounts.length > 1 ? (
-              <select
-                value={account?.id || selectedAccountId}
-                onChange={e => setSelectedAccountId(e.target.value)}
-                className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-gold/50 max-w-[78%] truncate cursor-pointer"
+        {/* QUICK DATE PRESETS */}
+        <div className="grid grid-cols-5 gap-1.5">
+          {(
+            [
+              { key: 'today', zh: '今天', en: 'Today' },
+              { key: 'yesterday', zh: '昨天', en: 'Yesterday' },
+              { key: 'week', zh: '七天', en: 'Week' },
+              { key: '2weeks', zh: '两周', en: '2 Weeks' },
+              { key: 'month', zh: '整月', en: 'Month' },
+            ] as const
+          ).map(p => {
+            const active = activeDatePreset === p.key;
+            return (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => {
+                  const range = getDatePresetRange(p.key);
+                  setStartDate(range.since);
+                  setEndDate(range.until);
+                }}
+                className={`h-8 rounded-lg border text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-gold text-zinc-950 border-gold'
+                    : 'bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-white hover:bg-zinc-800'
+                }`}
               >
-                {accounts.map(a => (
-                  <option key={a.id} value={a.id}>
-                    {a.name || a.id}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="text-zinc-400 font-semibold truncate whitespace-nowrap">
-                {account?.name}
-              </span>
-            )}
+                {lang === 'zh' ? p.zh : p.en}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Show account switcher only when there are multiple accounts (hide single account name) */}
+        {configured && !loading && accounts.length > 1 && (
+          <div className="px-0.5 flex items-center justify-between gap-2 text-xs min-w-0">
+            <select
+              value={account?.id || selectedAccountId}
+              onChange={e => setSelectedAccountId(e.target.value)}
+              className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-gold/50 max-w-[78%] truncate cursor-pointer"
+            >
+              {accounts.map(a => (
+                <option key={a.id} value={a.id}>
+                  {a.name || a.id}
+                </option>
+              ))}
+            </select>
             <span className="text-[11px] font-mono text-zinc-500 whitespace-nowrap shrink-0">
               {currency}
             </span>
           </div>
         )}
       </div>
+      )}
 
+      {/* AUTHENTICATED CONTENT */}
+      {authState === 'authenticated' && (
+      <>
       {/* UNCONFIGURED STATE */}
       {!loading && !configured && (
         <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl px-5 py-10 flex flex-col items-center text-center gap-3">
@@ -735,9 +1296,23 @@ export default function FbAdsView({
       {/* ERROR STATE */}
       {!loading && configured && error && (
         <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span className="text-xs font-bold text-rose-300 truncate">{error}</span>
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <span className="text-xs font-bold text-rose-300 leading-relaxed break-words">
+              {error === 'NO_BACKEND'
+                ? lang === 'zh'
+                  ? '当前 APK/静态环境未连接后端服务器，请使用网页版查看实时广告数据'
+                  : 'This APK/static build has no backend server. Please open the web app for live Ads data.'
+                : error === 'INVALID_RESPONSE'
+                ? lang === 'zh'
+                  ? '服务器返回格式异常，请稍后重试'
+                  : 'Invalid server response. Please try again.'
+                : error === 'LOAD_FAILED'
+                ? lang === 'zh'
+                  ? '加载失败'
+                  : 'Failed to load'
+                : error}
+            </span>
           </div>
           <button
             type="button"
@@ -764,10 +1339,10 @@ export default function FbAdsView({
           <div className="grid grid-cols-4 gap-1 bg-zinc-900/90 border border-zinc-800 p-1 rounded-xl">
             {(
               [
-                { id: 'overview', label: '总览', icon: LayoutGrid },
-                { id: 'ads', label: `广告 (${visibleAdsCount})`, icon: Megaphone },
-                { id: 'trend', label: '趋势', icon: BarChart3 },
-                { id: 'placements', label: '版位', icon: Layers },
+                { id: 'overview', label: lang === 'zh' ? '总览' : 'Overview', icon: LayoutGrid },
+                { id: 'ads', label: lang === 'zh' ? `广告 (${visibleAdsCount})` : `Ads (${visibleAdsCount})`, icon: Megaphone },
+                { id: 'trend', label: lang === 'zh' ? '趋势' : 'Trend', icon: BarChart3 },
+                { id: 'placements', label: lang === 'zh' ? '版位' : 'Placements', icon: Layers },
               ] as const
             ).map(t => {
               const Icon = t.icon;
@@ -793,13 +1368,56 @@ export default function FbAdsView({
             <div className="flex flex-col gap-3">
               {/* SEPARATE OUTCOME HERO CARDS (NEVER SUMMED!) */}
               <div className="grid grid-cols-2 gap-2.5">
-                {/* WhatsApp Conversations */}
+                {/* Awareness / ThruPlay (Left) */}
+                <div className="bg-zinc-900/85 border border-zinc-800 border-t-2 border-t-sky-500 rounded-2xl p-3 sm:p-4 flex flex-col gap-2 sm:gap-2.5 min-w-0">
+                  <div className="flex items-center justify-between gap-1.5 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <PlayCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400 shrink-0" />
+                      <span className="text-[11px] sm:text-xs font-black text-sky-300 whitespace-nowrap truncate">
+                        {lang === 'zh' ? '播种广告' : 'Awareness'}
+                      </span>
+                    </div>
+                    <span className="hidden sm:inline text-[10px] text-zinc-500 whitespace-nowrap shrink-0">
+                      THRUPLAY
+                    </span>
+                  </div>
+
+                  <span className="text-xl sm:text-3xl font-black text-white tabular-nums whitespace-nowrap leading-none truncate">
+                    {fmtInt(summary?.thruplay)}
+                  </span>
+
+                  <div className="flex flex-col gap-1.5 sm:grid sm:grid-cols-2 sm:gap-2 pt-2 sm:pt-2.5 border-t border-zinc-800/80">
+                    <div className="flex items-center justify-between gap-1 sm:flex-col sm:items-start sm:gap-0.5 min-w-0">
+                      <MetricLabel en="Cost" zh="单次成本" />
+                      <span className="text-[11px] sm:text-sm font-bold text-sky-400 tabular-nums whitespace-nowrap truncate">
+                        {fmtMoney(summary?.costPerThruplay, currency)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 sm:flex-col sm:items-end sm:gap-0.5 min-w-0 sm:text-right">
+                      <MetricLabel en="Rate" zh="播放率" alignRight />
+                      <span className="text-[11px] sm:text-sm font-bold text-zinc-200 tabular-nums whitespace-nowrap truncate">
+                        {fmtPct(summary?.thruplayRate)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-auto pt-1.5 border-t border-zinc-800/60 flex items-center justify-between gap-1 min-w-0">
+                    <span className="text-[9px] sm:text-[10px] text-zinc-400 whitespace-nowrap truncate">
+                      {lang === 'zh' ? '同类花费' : 'Category Spend'}
+                    </span>
+                    <span className="text-[11px] sm:text-xs font-bold text-zinc-300 tabular-nums whitespace-nowrap shrink-0">
+                      {fmtMoney(summary?.thruplaySpend, currency)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Engagement / WhatsApp Conversations (Right) */}
                 <div className="bg-zinc-900/85 border border-zinc-800 border-t-2 border-t-emerald-500 rounded-2xl p-3 sm:p-4 flex flex-col gap-2 sm:gap-2.5 min-w-0">
                   <div className="flex items-center justify-between gap-1.5 min-w-0">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
                       <span className="text-[11px] sm:text-xs font-black text-emerald-300 whitespace-nowrap truncate">
-                        WhatsApp 对话
+                        {lang === 'zh' ? '销售广告' : 'Engagement'}
                       </span>
                     </div>
                     <span className="hidden sm:inline text-[10px] text-zinc-500 whitespace-nowrap shrink-0">
@@ -828,53 +1446,10 @@ export default function FbAdsView({
 
                   <div className="mt-auto pt-1.5 border-t border-zinc-800/60 flex items-center justify-between gap-1 min-w-0">
                     <span className="text-[9px] sm:text-[10px] text-zinc-400 whitespace-nowrap truncate">
-                      每个对话总成本
+                      {lang === 'zh' ? '每个对话总成本' : 'Blended Cost'}
                     </span>
                     <span className="text-[11px] sm:text-xs font-bold text-gold tabular-nums whitespace-nowrap shrink-0">
                       {fmtMoney(summary?.blendedCostPerWaConversation, currency)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Video ThruPlay */}
-                <div className="bg-zinc-900/85 border border-zinc-800 border-t-2 border-t-sky-500 rounded-2xl p-3 sm:p-4 flex flex-col gap-2 sm:gap-2.5 min-w-0">
-                  <div className="flex items-center justify-between gap-1.5 min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <PlayCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400 shrink-0" />
-                      <span className="text-[11px] sm:text-xs font-black text-sky-300 whitespace-nowrap truncate">
-                        ThruPlay
-                      </span>
-                    </div>
-                    <span className="hidden sm:inline text-[10px] text-zinc-500 whitespace-nowrap shrink-0">
-                      VIDEO
-                    </span>
-                  </div>
-
-                  <span className="text-xl sm:text-3xl font-black text-white tabular-nums whitespace-nowrap leading-none truncate">
-                    {fmtInt(summary?.thruplay)}
-                  </span>
-
-                  <div className="flex flex-col gap-1.5 sm:grid sm:grid-cols-2 sm:gap-2 pt-2 sm:pt-2.5 border-t border-zinc-800/80">
-                    <div className="flex items-center justify-between gap-1 sm:flex-col sm:items-start sm:gap-0.5 min-w-0">
-                      <MetricLabel en="Cost" zh="单次成本" />
-                      <span className="text-[11px] sm:text-sm font-bold text-sky-400 tabular-nums whitespace-nowrap truncate">
-                        {fmtMoney(summary?.costPerThruplay, currency)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-1 sm:flex-col sm:items-end sm:gap-0.5 min-w-0 sm:text-right">
-                      <MetricLabel en="Rate" zh="播放率" alignRight />
-                      <span className="text-[11px] sm:text-sm font-bold text-zinc-200 tabular-nums whitespace-nowrap truncate">
-                        {fmtPct(summary?.thruplayRate)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="mt-auto pt-1.5 border-t border-zinc-800/60 flex items-center justify-between gap-1 min-w-0">
-                    <span className="text-[9px] sm:text-[10px] text-zinc-400 whitespace-nowrap truncate">
-                      同类花费
-                    </span>
-                    <span className="text-[11px] sm:text-xs font-bold text-zinc-300 tabular-nums whitespace-nowrap shrink-0">
-                      {fmtMoney(summary?.thruplaySpend, currency)}
                     </span>
                   </div>
                 </div>
@@ -1070,32 +1645,39 @@ export default function FbAdsView({
             <div className="flex flex-col gap-2.5">
               {/* Filter + Search + Hidden */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 p-1 rounded-xl overflow-x-auto no-scrollbar shrink-0">
+                <div className="flex items-center gap-0.5 sm:gap-1 bg-zinc-900 border border-zinc-800 p-1 rounded-xl shrink-0">
                   {(
                     [
-                      ['all', 'All'],
-                      ['whatsapp', 'WhatsApp'],
-                      ['video', 'Video'],
-                      ['active', 'Active'],
-                      ['paused', 'Paused'],
+                      { val: 'all', label: lang === 'zh' ? '全部' : 'All', icon: null, color: '' },
+                      { val: 'video', label: lang === 'zh' ? '播种广告' : 'Awareness', icon: PlayCircle, color: 'text-sky-400' },
+                      { val: 'whatsapp', label: lang === 'zh' ? '销售广告' : 'Engagement', icon: MessageCircle, color: 'text-emerald-400' },
+                      { val: 'active', label: lang === 'zh' ? '投放中' : 'Active', icon: null, color: '' },
+                      { val: 'paused', label: lang === 'zh' ? '已暂停' : 'Paused', icon: null, color: '' },
                     ] as const
-                  ).map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => {
-                        setShowHidden(false);
-                        setAdFilter(val);
-                      }}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                        !showHidden && adFilter === val
-                          ? 'bg-gold text-zinc-950'
-                          : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                  ).map(item => {
+                    const active = !showHidden && adFilter === item.val;
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.val}
+                        type="button"
+                        onClick={() => {
+                          setShowHidden(false);
+                          setAdFilter(item.val);
+                        }}
+                        className={`flex-auto px-1.5 sm:px-2.5 py-1.5 rounded-lg text-[10px] sm:text-xs font-bold inline-flex items-center justify-center gap-0.5 sm:gap-1 whitespace-nowrap cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-gold text-zinc-950'
+                            : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {Icon && (
+                          <Icon className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${active ? 'text-zinc-950' : item.color}`} />
+                        )}
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -1105,7 +1687,7 @@ export default function FbAdsView({
                       type="text"
                       value={searchQuery}
                       onChange={e => setSearchQuery(e.target.value)}
-                      placeholder="Search campaign / ad..."
+                      placeholder={lang === 'zh' ? '搜索广告' : 'Search Ads'}
                       className="w-full pl-8 pr-8 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-gold/50"
                     />
                     {searchQuery && (
@@ -1198,7 +1780,7 @@ export default function FbAdsView({
                               </div>
                               <div className="pl-4 flex items-center gap-1.5 text-[11px] text-zinc-400 min-w-0">
                                 <span
-                                  className={`px-1.5 py-0.2 rounded text-[9px] font-bold shrink-0 whitespace-nowrap ${
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 whitespace-nowrap inline-flex items-center gap-1 ${
                                     isWa
                                       ? 'bg-emerald-500/15 text-emerald-300'
                                       : isVid
@@ -1206,7 +1788,19 @@ export default function FbAdsView({
                                       : 'bg-zinc-800 text-zinc-300'
                                   }`}
                                 >
-                                  {isWa ? 'WhatsApp' : isVid ? 'ThruPlay' : formatOptimizationGoal(ad.optimizationGoal)}
+                                  {isWa ? (
+                                    <>
+                                      <MessageCircle className="w-2.5 h-2.5 shrink-0" />
+                                      <span>{lang === 'zh' ? '销售广告' : 'Engagement'}</span>
+                                    </>
+                                  ) : isVid ? (
+                                    <>
+                                      <PlayCircle className="w-2.5 h-2.5 shrink-0" />
+                                      <span>{lang === 'zh' ? '播种广告' : 'Awareness'}</span>
+                                    </>
+                                  ) : (
+                                    formatOptimizationGoal(ad.optimizationGoal)
+                                  )}
                                 </span>
                                 {ad.adsetName && (
                                   <span className="truncate whitespace-nowrap">{ad.adsetName}</span>
@@ -1462,14 +2056,14 @@ export default function FbAdsView({
           {activeTab === 'trend' && (
             <div className="flex flex-col gap-3">
               {/* Metric Switcher */}
-              <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 p-1 rounded-xl overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-0.5 sm:gap-1 bg-zinc-900 border border-zinc-800 p-1 rounded-xl">
                 {(
                   [
-                    { key: 'spend', label: 'Spend 花费' },
-                    { key: 'waConversations', label: 'WA 对话' },
-                    { key: 'thruplay', label: 'ThruPlay' },
-                    { key: 'clicks', label: 'Clicks 点击' },
-                    { key: 'impressions', label: 'Impr. 曝光' },
+                    { key: 'spend', zh: '花费', en: 'Spend' },
+                    { key: 'thruplay', zh: '播种广告', en: 'Awareness' },
+                    { key: 'waConversations', zh: '销售广告', en: 'Engagement' },
+                    { key: 'clicks', zh: '点击', en: 'Clicks' },
+                    { key: 'impressions', zh: '曝光', en: 'Impr.' },
                   ] as const
                 ).map(m => (
                   <button
@@ -1479,13 +2073,13 @@ export default function FbAdsView({
                       setTrendMetric(m.key);
                       setSelectedDayIdx(null);
                     }}
-                    className={`flex-1 min-w-[68px] py-1.5 px-2 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                    className={`flex-auto py-1.5 px-1.5 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-bold text-center whitespace-nowrap cursor-pointer transition-colors ${
                       trendMetric === m.key
                         ? 'bg-zinc-100 text-zinc-950'
                         : 'text-zinc-400 hover:text-white'
                     }`}
                   >
-                    {m.label}
+                    {lang === 'zh' ? m.zh : m.en}
                   </button>
                 ))}
               </div>
@@ -1565,12 +2159,12 @@ export default function FbAdsView({
                     <table className="w-full text-xs border-collapse">
                       <thead>
                         <tr className="bg-zinc-900 border-b border-zinc-800 text-zinc-400">
-                          <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">Date</th>
-                          <th className="py-2.5 px-2.5 text-right font-bold whitespace-nowrap">Spend</th>
-                          <th className="py-2.5 px-2.5 text-right font-bold whitespace-nowrap">WA</th>
-                          <th className="py-2.5 px-2.5 text-right font-bold whitespace-nowrap">ThruPlay</th>
-                          <th className="py-2.5 px-2.5 text-right font-bold whitespace-nowrap">Clicks</th>
-                          <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">Impr.</th>
+                          <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">{lang === 'zh' ? '日期' : 'Date'}</th>
+                          <th className="py-2.5 px-2.5 text-right font-bold whitespace-nowrap">{lang === 'zh' ? '花费' : 'Spend'}</th>
+                          <th className="py-2.5 px-2.5 text-right font-bold whitespace-nowrap">{lang === 'zh' ? '播种广告' : 'Awareness'}</th>
+                          <th className="py-2.5 px-2.5 text-right font-bold whitespace-nowrap">{lang === 'zh' ? '销售广告' : 'Engagement'}</th>
+                          <th className="py-2.5 px-2.5 text-right font-bold whitespace-nowrap">{lang === 'zh' ? '点击' : 'Clicks'}</th>
+                          <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">{lang === 'zh' ? '曝光' : 'Impr.'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-800/60 tabular-nums">
@@ -1578,8 +2172,8 @@ export default function FbAdsView({
                           <tr key={d.date} className="hover:bg-zinc-800/30">
                             <td className="py-2 px-3 font-mono text-zinc-300 whitespace-nowrap">{d.date}</td>
                             <td className="py-2 px-2.5 text-right font-bold text-gold whitespace-nowrap">{fmtMoney(d.spend, currency)}</td>
-                            <td className="py-2 px-2.5 text-right font-bold text-emerald-400 whitespace-nowrap">{fmtInt(d.waConversations)}</td>
                             <td className="py-2 px-2.5 text-right font-bold text-sky-400 whitespace-nowrap">{fmtInt(d.thruplay)}</td>
+                            <td className="py-2 px-2.5 text-right font-bold text-emerald-400 whitespace-nowrap">{fmtInt(d.waConversations)}</td>
                             <td className="py-2 px-2.5 text-right text-zinc-200 whitespace-nowrap">{fmtInt(d.clicks)}</td>
                             <td className="py-2 px-3 text-right text-zinc-400 whitespace-nowrap">{fmtInt(d.impressions)}</td>
                           </tr>
@@ -1655,6 +2249,9 @@ export default function FbAdsView({
           )}
         </>
       )}
+      </>
+      )}
     </div>
+    </AdsLangContext.Provider>
   );
 }

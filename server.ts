@@ -1,5 +1,8 @@
 import 'dotenv/config';
-import express from 'express';
+import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import express, { type Request, type Response, type NextFunction } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -294,12 +297,418 @@ function buildTimeRangeQuery(since: string, until: string): string {
   return `time_range=${encodeURIComponent(JSON.stringify({ since, until }))}`;
 }
 
+const ALLOWED_CORS_ORIGINS = new Set([
+  'https://acwdestiny.ai.studio',
+  'https://appassets.androidplatform.net',
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+  'ionic://localhost',
+]);
+
+const ENV_CHECK_SALT = crypto.randomBytes(16).toString('hex');
+const SESSION_TTL_DEFAULT_MS = 24 * 60 * 60 * 1000; // 24 hours max when "Remember me" is unchecked
+const SESSION_TTL_REMEMBER_MS = 30 * 24 * 60 * 60 * 1000; // 30 days when "Remember me" is checked
+const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 8;
+const REVOCATION_STATE_FILE = path.join(os.tmpdir(), 'acw-ads-session-state.json');
+
+type PasswordRecord = { salt: string; hash: string };
+let claimedPasswordHash: PasswordRecord | null = null;
+let minIssuedAt = 0;
+const revokedSids = new Map<string, number>();
+const failedLoginTracker = new Map<string, { count: number; resetAt: number }>();
+
+let cachedSigningSource = '';
+let cachedSigningCtx: { key: Buffer; pv: string } | null = null;
+const ephemeralFallbackKey = crypto.randomBytes(32);
+
+function loadRevocationState() {
+  try {
+    if (!fs.existsSync(REVOCATION_STATE_FILE)) return;
+    const raw = fs.readFileSync(REVOCATION_STATE_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.minIssuedAt === 'number' && Number.isFinite(parsed.minIssuedAt)) {
+      minIssuedAt = parsed.minIssuedAt;
+    }
+    const now = Date.now();
+    if (parsed && Array.isArray(parsed.revokedSids)) {
+      for (const entry of parsed.revokedSids) {
+        if (
+          Array.isArray(entry) &&
+          typeof entry[0] === 'string' &&
+          typeof entry[1] === 'number' &&
+          entry[1] > now
+        ) {
+          revokedSids.set(entry[0], entry[1]);
+        }
+      }
+    }
+  } catch {
+    // Ignore unreadable/missing revocation state file
+  }
+}
+
+function saveRevocationState() {
+  try {
+    const now = Date.now();
+    for (const [sid, exp] of revokedSids.entries()) {
+      if (exp <= now) revokedSids.delete(sid);
+    }
+    const entries = Array.from(revokedSids.entries()).slice(-2000);
+    const payload = JSON.stringify({ minIssuedAt, revokedSids: entries });
+    const tmpPath = `${REVOCATION_STATE_FILE}.tmp`;
+    fs.writeFileSync(tmpPath, payload, { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpPath, REVOCATION_STATE_FILE);
+  } catch {
+    // Ignore write failures in read-only filesystems
+  }
+}
+
+loadRevocationState();
+
+function hashPassword(password: string, saltHex?: string): PasswordRecord {
+  const salt = saltHex || crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+function verifyPasswordRecord(password: string, record: PasswordRecord): boolean {
+  const candidate = crypto.scryptSync(password, record.salt, 64);
+  const expected = Buffer.from(record.hash, 'hex');
+  if (candidate.length !== expected.length) return false;
+  return crypto.timingSafeEqual(candidate, expected);
+}
+
+function getAuthMode(): 'env' | 'claimed' | 'setup_required' {
+  const envPwd = (process.env.ADS_ADMIN_PASSWORD || '').trim();
+  if (envPwd.length > 0) return 'env';
+  if (claimedPasswordHash) return 'claimed';
+  return 'setup_required';
+}
+
+/**
+ * Derives a deterministic session signing key bound to the active password (and optional ADS_SESSION_SECRET).
+ * - Survives server restarts and Cloud Run scale-to-zero without relying on in-memory random secrets.
+ * - Changing ADS_ADMIN_PASSWORD immediately rotates both key and pv, signing out all devices.
+ */
+function getSessionSigningContext(): { key: Buffer; pv: string } {
+  const envPwd = (process.env.ADS_ADMIN_PASSWORD || '').trim();
+  const envSessionSecret = (process.env.ADS_SESSION_SECRET || '').trim();
+  const activeSecretTag = envPwd
+    ? `env:${envPwd}`
+    : claimedPasswordHash
+    ? `claimed:${claimedPasswordHash.salt}:${claimedPasswordHash.hash}`
+    : 'unconfigured';
+  const cacheTag = `${envSessionSecret}|${activeSecretTag}`;
+
+  if (cachedSigningCtx && cachedSigningSource === cacheTag) {
+    return cachedSigningCtx;
+  }
+
+  let key: Buffer;
+  let pv: string;
+  if (envPwd) {
+    const derivedPwdKey = crypto.scryptSync(envPwd, 'acw-ads-session-kdf-v1', 32);
+    pv = crypto.createHash('sha256').update(derivedPwdKey).digest('hex').slice(0, 16);
+    key = envSessionSecret
+      ? crypto
+          .createHmac('sha256', envSessionSecret)
+          .update(`ads-session-v2:${pv}`)
+          .digest()
+      : derivedPwdKey;
+  } else if (claimedPasswordHash) {
+    const basis = `${claimedPasswordHash.salt}:${claimedPasswordHash.hash}`;
+    pv = crypto.createHash('sha256').update(basis).digest('hex').slice(0, 16);
+    key = crypto
+      .createHmac('sha256', envSessionSecret || basis)
+      .update(`ads-session-claimed-v2:${pv}`)
+      .digest();
+  } else {
+    key = ephemeralFallbackKey;
+    pv = 'none';
+  }
+
+  cachedSigningSource = cacheTag;
+  cachedSigningCtx = { key, pv };
+  return cachedSigningCtx;
+}
+
+function verifyAdsPassword(candidate: string): boolean {
+  if (!candidate || typeof candidate !== 'string') return false;
+  const envPwd = (process.env.ADS_ADMIN_PASSWORD || '').trim();
+  if (envPwd.length > 0) {
+    return verifyPasswordRecord(candidate, hashPassword(envPwd, ENV_CHECK_SALT));
+  }
+  if (claimedPasswordHash) {
+    return verifyPasswordRecord(candidate, claimedPasswordHash);
+  }
+  return false;
+}
+
+function issueSessionToken(rememberMe: boolean): { token: string; expiresAt: number; rememberMe: boolean } {
+  const { key, pv } = getSessionSigningContext();
+  const now = Date.now();
+  const ttlMs = rememberMe ? SESSION_TTL_REMEMBER_MS : SESSION_TTL_DEFAULT_MS;
+  const expiresAt = now + ttlMs;
+  const payload = {
+    sid: crypto.randomBytes(18).toString('base64url'),
+    iat: now,
+    exp: expiresAt,
+    rem: rememberMe,
+    pv,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sigB64 = crypto.createHmac('sha256', key).update(payloadB64).digest('base64url');
+  return { token: `${payloadB64}.${sigB64}`, expiresAt, rememberMe };
+}
+
+function verifySessionToken(rawToken: string): { sid: string; exp: number; iat: number } | null {
+  if (!rawToken || typeof rawToken !== 'string') return null;
+  const dotIdx = rawToken.indexOf('.');
+  if (dotIdx <= 0 || dotIdx !== rawToken.lastIndexOf('.')) return null;
+
+  const payloadB64 = rawToken.slice(0, dotIdx);
+  const sigB64 = rawToken.slice(dotIdx + 1);
+  if (!payloadB64 || !sigB64) return null;
+
+  const { key, pv } = getSessionSigningContext();
+  if (pv === 'none') return null;
+
+  const expectedSig = crypto.createHmac('sha256', key).update(payloadB64).digest();
+
+  let providedSig: Buffer;
+  try {
+    providedSig = Buffer.from(sigB64, 'base64url');
+  } catch {
+    return null;
+  }
+  if (providedSig.length !== expectedSig.length) return null;
+  if (!crypto.timingSafeEqual(providedSig, expectedSig)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (
+      !parsed ||
+      typeof parsed.sid !== 'string' ||
+      typeof parsed.iat !== 'number' ||
+      typeof parsed.exp !== 'number' ||
+      typeof parsed.pv !== 'string'
+    ) {
+      return null;
+    }
+    if (parsed.pv !== pv) return null;
+    if (Date.now() > parsed.exp) return null;
+    if (parsed.iat <= minIssuedAt) return null;
+    if (revokedSids.has(parsed.sid)) return null;
+    return { sid: parsed.sid, exp: parsed.exp, iat: parsed.iat };
+  } catch {
+    return null;
+  }
+}
+
+function extractBearerToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader !== 'string') return null;
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  return token.length > 0 ? token : null;
+}
+
+function isOriginAllowed(origin: string | undefined, req: Request): boolean {
+  if (!origin) return false;
+  if (ALLOWED_CORS_ORIGINS.has(origin)) return true;
+
+  // Allow exact same-host origin (e.g., AI Studio dev/shared preview URLs)
+  const forwardedHost =
+    typeof req.headers['x-forwarded-host'] === 'string'
+      ? req.headers['x-forwarded-host'].split(',')[0].trim()
+      : '';
+  const host = forwardedHost || req.headers.host || '';
+  if (host) {
+    if (origin === `https://${host}`) return true;
+    if (process.env.NODE_ENV !== 'production' && origin === `http://${host}`) return true;
+  }
+  return false;
+}
+
+function apiCorsMiddleware(req: Request, res: Response, next: NextFunction) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Vary', 'Origin');
+
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+  const allowed = isOriginAllowed(origin, req);
+
+  if (allowed && origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Max-Age', '86400');
+  }
+
+  if (req.method === 'OPTIONS') {
+    if (origin && !allowed) {
+      return res.status(403).end();
+    }
+    return res.status(204).end();
+  }
+
+  next();
+}
+
+function getClientIpKey(req: Request): string {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  return String(ip).slice(0, 64);
+}
+
+function checkLoginRateLimit(ipKey: string): boolean {
+  const now = Date.now();
+  const entry = failedLoginTracker.get(ipKey);
+  if (!entry || now > entry.resetAt) return true;
+  return entry.count < LOGIN_MAX_ATTEMPTS;
+}
+
+function recordFailedLogin(ipKey: string) {
+  const now = Date.now();
+  const entry = failedLoginTracker.get(ipKey);
+  if (!entry || now > entry.resetAt) {
+    failedLoginTracker.set(ipKey, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+  if (failedLoginTracker.size > 500) {
+    for (const [k, v] of failedLoginTracker.entries()) {
+      if (now > v.resetAt) failedLoginTracker.delete(k);
+    }
+  }
+}
+
+function requireAdsAuth(req: Request, res: Response, next: NextFunction) {
+  const token = extractBearerToken(req);
+  if (!token || !verifySessionToken(token)) {
+    return res.status(401).json({
+      ok: false,
+      authRequired: true,
+      error: '请先登录后再查看广告数据',
+    });
+  }
+  next();
+}
+
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   const PORT = Number(process.env.PORT) || 3000;
 
-  // Server-side Meta/Facebook Marketing API proxy (keeps token strictly on server)
-  app.get('/api/fb-ads', async (req, res) => {
+  // Apply strict CORS allowlist + JSON parser only to API routes
+  app.use('/api', apiCorsMiddleware, express.json({ limit: '16kb' }));
+  app.use('/api', (err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
+      return res.status(400).json({ ok: false, error: '请求格式不正确' });
+    }
+    if (err && err.type === 'entity.too.large') {
+      return res.status(413).json({ ok: false, error: '请求内容过大' });
+    }
+    next(err);
+  });
+
+  app.get('/api/auth/status', (req, res) => {
+    const token = extractBearerToken(req);
+    const session = token ? verifySessionToken(token) : null;
+    const mode = getAuthMode();
+    return res.status(200).json({
+      ok: true,
+      mode,
+      authenticated: Boolean(session),
+    });
+  });
+
+  // One-time first-run password setup (locked permanently once claimed or when ADS_ADMIN_PASSWORD is set)
+  app.post('/api/auth/setup', (req, res) => {
+    if (getAuthMode() !== 'setup_required') {
+      return res.status(403).json({
+        ok: false,
+        error: '登录密码已设置，请直接登录',
+      });
+    }
+
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (password.length < 8 || password.length > 128) {
+      return res.status(400).json({
+        ok: false,
+        error: '密码长度需在 8 到 128 位之间',
+      });
+    }
+
+    const rememberMe = req.body?.rememberMe !== false;
+    claimedPasswordHash = hashPassword(password);
+    cachedSigningCtx = null;
+    const { token, expiresAt } = issueSessionToken(rememberMe);
+    return res.status(200).json({
+      ok: true,
+      token,
+      expiresAt,
+      rememberMe,
+      mode: 'claimed',
+    });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const ipKey = getClientIpKey(req);
+    if (!checkLoginRateLimit(ipKey)) {
+      return res.status(429).json({
+        ok: false,
+        error: '尝试次数过多，请 10 分钟后再试',
+      });
+    }
+
+    if (getAuthMode() === 'setup_required') {
+      return res.status(409).json({
+        ok: false,
+        mode: 'setup_required',
+        error: '尚未设置登录密码，请先完成首次设置',
+      });
+    }
+
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!password || !verifyAdsPassword(password)) {
+      recordFailedLogin(ipKey);
+      return res.status(401).json({
+        ok: false,
+        error: '密码错误',
+      });
+    }
+
+    failedLoginTracker.delete(ipKey);
+    const rememberMe = req.body?.rememberMe !== false;
+    const { token, expiresAt } = issueSessionToken(rememberMe);
+    return res.status(200).json({
+      ok: true,
+      token,
+      expiresAt,
+      rememberMe,
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = extractBearerToken(req);
+    const session = token ? verifySessionToken(token) : null;
+    if (session) {
+      revokedSids.set(session.sid, session.exp);
+      saveRevocationState();
+    }
+    return res.status(200).json({ ok: true });
+  });
+
+  app.post('/api/auth/logout-all', requireAdsAuth, (_req, res) => {
+    minIssuedAt = Date.now();
+    revokedSids.clear();
+    saveRevocationState();
+    return res.status(200).json({ ok: true });
+  });
+
+  // Server-side Meta/Facebook Marketing API proxy (requires valid login session; keeps token strictly on server)
+  app.get('/api/fb-ads', requireAdsAuth, async (req, res) => {
     const rawSince = typeof req.query.since === 'string' ? req.query.since.trim() : '';
     const rawUntil = typeof req.query.until === 'string' ? req.query.until.trim() : '';
     const hasCustomRange = Boolean(rawSince || rawUntil);

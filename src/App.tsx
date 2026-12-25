@@ -2749,11 +2749,11 @@ export default function App() {
 
                     <button
                       type="button"
-                      onClick={() => setView('cases')}
+                      onClick={() => setView('fbads')}
                       className="py-3.5 sm:py-4 px-1.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-[13px] sm:text-sm font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer active:bg-zinc-800 transition-colors"
                     >
-                      <ClipboardList className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-sky-400 shrink-0" />
-                      <span>{lang === 'zh' ? '个案' : 'Cases'}</span>
+                      <Megaphone className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-sky-400 shrink-0" />
+                      <span>{lang === 'zh' ? '广告' : 'Ads'}</span>
                     </button>
                   </div>
                 </div>
@@ -2976,11 +2976,11 @@ export default function App() {
 
                       <button
                         type="button"
-                        onClick={() => setView('cases')}
+                        onClick={() => setView('fbads')}
                         className="py-3.5 sm:py-4 px-1.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-[13px] sm:text-sm font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer active:bg-zinc-800 transition-colors"
                       >
-                        <ClipboardList className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-sky-400 shrink-0" />
-                        <span>{lang === 'zh' ? '个案' : 'Cases'}</span>
+                        <Megaphone className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-sky-400 shrink-0" />
+                        <span>{lang === 'zh' ? '广告' : 'Ads'}</span>
                       </button>
                     </div>
                   </div>
