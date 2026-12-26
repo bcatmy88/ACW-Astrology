@@ -106,8 +106,25 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+export function normalizeDateYmd(raw: string | undefined | null): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const s = raw.trim();
+  // YYYY-MM-DD or YYYY-M-D or YYYY/MM/DD or ISO timestamp
+  let m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(s);
+  if (m) {
+    return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  }
+  // D-M-YYYY or DD/MM/YYYY
+  m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(s);
+  if (m) {
+    return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  }
+  return s;
+}
+
 function parseYmd(dateStr: string): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  const norm = normalizeDateYmd(dateStr);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(norm);
   if (!m) return null;
   const y = Number(m[1]);
   const mo = Number(m[2]);
@@ -162,6 +179,8 @@ export interface DealsStats {
   allOrderCount: number;
   allSales: number;
   sourceBreakdown: SourceBreakdownRow[];
+  fbAllTimeCount: number;
+  fbLatestDate: string;
 }
 
 export function computeDealsStats(params: {
@@ -173,12 +192,29 @@ export function computeDealsStats(params: {
   apiDailyDates?: string[];
 }): DealsStats {
   const { entries, since, until, adSpend, waConversations, apiDailyDates = [] } = params;
+  const normSince = normalizeDateYmd(since);
+  const normUntil = normalizeDateYmd(until);
+  const loDate = normSince && normUntil && normSince > normUntil ? normUntil : normSince;
+  const hiDate = normSince && normUntil && normSince > normUntil ? normSince : normUntil;
+
+  let fbAllTimeCount = 0;
+  let fbLatestDate = '';
+  for (const e of entries) {
+    if (e.type !== 'income') continue;
+    if (resolveAccountingGroup(e) !== 'revenue') continue;
+    if (e.source === 'fb_ads') {
+      fbAllTimeCount += 1;
+      const d = normalizeDateYmd(e.date);
+      if (d && (!fbLatestDate || d > fbLatestDate)) fbLatestDate = d;
+    }
+  }
 
   const revenueEntries = entries.filter(e => {
     if (e.type !== 'income') return false;
     if (resolveAccountingGroup(e) !== 'revenue') return false;
-    if (since && e.date < since) return false;
-    if (until && e.date > until) return false;
+    const d = normalizeDateYmd(e.date);
+    if (loDate && d < loDate) return false;
+    if (hiDate && d > hiDate) return false;
     return true;
   });
 
@@ -216,10 +252,11 @@ export function computeDealsStats(params: {
     cur.count += 1;
     cur.amount += amt;
 
-    const dEntry = fbDailyMap.get(e.date) || { sales: 0, orders: 0 };
+    const dNorm = normalizeDateYmd(e.date) || e.date;
+    const dEntry = fbDailyMap.get(dNorm) || { sales: 0, orders: 0 };
     dEntry.sales += amt;
     dEntry.orders += 1;
-    fbDailyMap.set(e.date, dEntry);
+    fbDailyMap.set(dNorm, dEntry);
   }
 
   // All sources totals (kept strictly separate from FB Ads metrics)
@@ -235,7 +272,8 @@ export function computeDealsStats(params: {
     cur.count += 1;
     cur.amount += amt;
     sourceTotals.set(srcKey, cur);
-    allDailyMap.set(e.date, (allDailyMap.get(e.date) || 0) + amt);
+    const dNorm = normalizeDateYmd(e.date) || e.date;
+    allDailyMap.set(dNorm, (allDailyMap.get(dNorm) || 0) + amt);
   }
 
   const fbOrderCount = fbEntries.length;
@@ -355,5 +393,7 @@ export function computeDealsStats(params: {
     allOrderCount: revenueEntries.length,
     allSales,
     sourceBreakdown,
+    fbAllTimeCount,
+    fbLatestDate,
   };
 }

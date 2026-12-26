@@ -988,13 +988,13 @@ export default function FbAdsView({
     () =>
       computeDealsStats({
         entries: accountingEntries,
-        since: displayStartDate,
-        until: displayEndDate,
+        since: isMaxRange ? '' : displayStartDate,
+        until: isMaxRange ? '' : displayEndDate,
         adSpend: summary?.spend,
         waConversations: summary?.waConversations,
         apiDailyDates: daily.map(d => d.date),
       }),
-    [accountingEntries, displayStartDate, displayEndDate, summary?.spend, summary?.waConversations, daily]
+    [accountingEntries, isMaxRange, displayStartDate, displayEndDate, summary?.spend, summary?.waConversations, daily]
   );
 
   const dealChartMax = useMemo(() => {
@@ -1558,6 +1558,30 @@ export default function FbAdsView({
                   </div>
                 </div>
               </div>
+
+              {/* COMPACT DEALS SUMMARY STRIP (links to Deals tab) */}
+              <button
+                type="button"
+                onClick={() => setActiveTab('deals')}
+                className="w-full bg-zinc-900/75 hover:bg-zinc-900 border border-zinc-800 hover:border-gold/40 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <BadgeDollarSign className="w-4 h-4 text-gold shrink-0" />
+                  <span className="text-xs font-bold text-white whitespace-nowrap">
+                    {lang === 'zh' ? '成交' : 'Deals'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 tabular-nums shrink-0">
+                  <span className="text-xs font-bold text-emerald-400 whitespace-nowrap">
+                    {lang === 'zh'
+                      ? `${dealsStats.fbCustomerCount} 人`
+                      : `${dealsStats.fbCustomerCount}`}
+                  </span>
+                  <span className="text-xs sm:text-sm font-black text-gold whitespace-nowrap">
+                    {fmtMoney(dealsStats.fbSales, currency)}
+                  </span>
+                </div>
+              </button>
 
               {/* CORE DELIVERY STRIP (REACH & FREQ DIRECT FROM API) */}
               <div className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-3.5 flex flex-col gap-3">
@@ -2357,6 +2381,31 @@ export default function FbAdsView({
           {/* ===================== TAB 5: DEALS (成交) ===================== */}
           {activeTab === 'deals' && (
             <div className="flex flex-col gap-3">
+              {/* Helpful hint when FB Ads records exist outside the currently selected date range */}
+              {dealsStats.fbOrderCount === 0 &&
+                dealsStats.fbAllTimeCount > 0 &&
+                dealsStats.fbLatestDate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMaxRange(false);
+                      setMaxDisplayRange(null);
+                      setStartDate(dealsStats.fbLatestDate);
+                      setEndDate(dealsStats.fbLatestDate);
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/35 flex items-center justify-between gap-2 text-xs text-amber-300 font-bold cursor-pointer transition-colors"
+                  >
+                    <span className="truncate">
+                      {lang === 'zh'
+                        ? `所选日期无记录，最新在 ${dealsStats.fbLatestDate}`
+                        : `No records here; latest on ${dealsStats.fbLatestDate}`}
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap underline">
+                      {lang === 'zh' ? '查看' : 'View'}
+                    </span>
+                  </button>
+                )}
+
               {/* FB Ads Deals Hero (2 cols, short 2-4 char labels) */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="bg-zinc-900/85 border border-zinc-800 border-t-2 border-t-emerald-500 rounded-2xl p-3 sm:p-4 flex flex-col gap-1.5 min-w-0">
