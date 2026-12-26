@@ -28,8 +28,13 @@ import type {
   AccountingType,
   AppLanguage,
   CompanyInfo,
+  CustomerSource,
   SavedClient,
 } from '../types';
+import {
+  CUSTOMER_SOURCE_OPTIONS,
+  getCustomerSourceLabel,
+} from '../lib/adsAccounting';
 import LanguageToggle from './LanguageToggle';
 import AccountingA4Modal, {
   type A4ReportMode,
@@ -205,6 +210,7 @@ export default function AccountingView({
   const [entryDate, setEntryDate] = useState(todayStr);
   const [entryPayment, setEntryPayment] = useState<AccountingPaymentMethod>('cash');
   const [entryClientName, setEntryClientName] = useState('');
+  const [entrySource, setEntrySource] = useState<CustomerSource | ''>('');
   const [entryNote, setEntryNote] = useState('');
   const [entryBillImage, setEntryBillImage] = useState<string>('');
   const [isUploadingBill, setIsUploadingBill] = useState(false);
@@ -368,6 +374,7 @@ export default function AccountingView({
     setEntryDate(todayStr);
     setEntryPayment('cash');
     setEntryClientName('');
+    setEntrySource('');
     setEntryNote('');
     setEntryBillImage('');
     setEntryError(null);
@@ -391,6 +398,7 @@ export default function AccountingView({
     setEntryDate(entry.date);
     setEntryPayment(entry.paymentMethod);
     setEntryClientName(entry.clientName || '');
+    setEntrySource(entry.source || '');
     setEntryNote(entry.note || '');
     setEntryBillImage(entry.billImage || '');
     setEntryError(null);
@@ -477,6 +485,11 @@ export default function AccountingView({
         ? editingEntry?.receiptNumber || generateReceiptNo(targetDate, entries)
         : editingEntry?.receiptNumber;
 
+    const isOperatingRevenue = entryType === 'income' && entryGroup === 'revenue';
+    const effectiveSource: CustomerSource | undefined = isOperatingRevenue
+      ? entrySource || undefined
+      : editingEntry?.source;
+
     const saved: AccountingEntry = {
       id: editingEntry ? editingEntry.id : crypto.randomUUID(),
       type: entryType,
@@ -487,8 +500,16 @@ export default function AccountingView({
       paymentMethod: entryPayment,
       receiptNumber: receiptNo,
       clientId: editingEntry?.clientId,
-      clientName: entryClientName.trim() || undefined,
+      clientName:
+        entryType === 'expense' || isOperatingRevenue
+          ? entryClientName.trim() || undefined
+          : editingEntry?.clientName,
       clientPhone: editingEntry?.clientPhone,
+      source: effectiveSource,
+      campaignId: editingEntry?.campaignId,
+      campaignName: editingEntry?.campaignName,
+      serviceItem: editingEntry?.serviceItem,
+      goodsCost: editingEntry?.goodsCost,
       note: entryNote.trim() || undefined,
       billImage: entryType === 'expense' && entryBillImage ? entryBillImage : undefined,
       createdAt: editingEntry ? editingEntry.createdAt : now,
@@ -520,13 +541,16 @@ export default function AccountingView({
 
   const handleExportCsv = () => {
     const rows = [
-      ['日期', '收据号', '类型', '会计科目', '分类', '金额', '方式', '客户', '备注'],
+      ['日期', '收据号', '类型', '会计科目', '分类', '来源', '金额', '方式', '客户', '备注'],
       ...filteredEntries.map(e => [
         e.date,
         e.receiptNumber || '',
         e.type === 'income' ? '进账' : '出账',
         getGroupLabelZh(resolveAccountingGroup(e)),
         e.category,
+        e.type === 'income' && resolveAccountingGroup(e) === 'revenue'
+          ? getCustomerSourceLabel(e.source, 'zh', false)
+          : '',
         roundMoney(e.amount).toFixed(2),
         PAYMENT_OPTIONS.find(p => p.value === e.paymentMethod)?.label || e.paymentMethod,
         e.clientName || '',
@@ -896,7 +920,7 @@ export default function AccountingView({
                   </span>
                 </div>
 
-                {/* Row 2: Date, Payment, Note | Action Buttons */}
+                {/* Row 2: Date, Payment, Source chip (revenue only), Note | Action Buttons */}
                 <div className="pt-2.5 border-t border-zinc-800/70 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2 text-xs text-zinc-400 min-w-0 flex-1">
                     <span className="font-mono text-zinc-400 whitespace-nowrap shrink-0">
@@ -904,6 +928,19 @@ export default function AccountingView({
                     </span>
                     <span className="text-zinc-600 shrink-0">·</span>
                     <span className="whitespace-nowrap shrink-0">{payLabel}</span>
+                    {entry.type === 'income' && grp === 'revenue' && (
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${
+                          entry.source === 'fb_ads'
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                            : entry.source
+                            ? 'bg-zinc-800 text-zinc-300 border-zinc-700'
+                            : 'bg-zinc-900 text-zinc-500 border-zinc-800'
+                        }`}
+                      >
+                        {getCustomerSourceLabel(entry.source, lang, true)}
+                      </span>
+                    )}
                     {entry.note && (
                       <>
                         <span className="text-zinc-600 shrink-0">·</span>
@@ -1021,21 +1058,33 @@ export default function AccountingView({
                 </button>
               </div>
 
-              {/* 1. 客户名字 & 日期 (同一排，等宽等高) */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="flex flex-col gap-1 min-w-0">
-                  <label className="text-[11px] font-bold text-zinc-400">
-                    {entryType === 'income' ? '客户名字' : '客户 / 商家'}
-                  </label>
-                  <input
-                    type="text"
-                    value={entryClientName}
-                    onChange={(e) => setEntryClientName(e.target.value)}
-                    placeholder={entryType === 'income' ? '客户名字' : '客户 / 商家'}
-                    className="w-full min-w-0 h-11 px-3 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-gold box-border"
-                  />
-                </div>
+              {/* 1. 客户名字 & 日期 (仅营业收入或出账显示客户名字，保持紧凑一屏看完) */}
+              {entryType === 'expense' || entryGroup === 'revenue' ? (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="flex flex-col gap-1 min-w-0">
+                    <label className="text-[11px] font-bold text-zinc-400">
+                      {entryType === 'income' ? '客户名字' : '客户 / 商家'}
+                    </label>
+                    <input
+                      type="text"
+                      value={entryClientName}
+                      onChange={(e) => setEntryClientName(e.target.value)}
+                      placeholder={entryType === 'income' ? '客户名字' : '客户 / 商家'}
+                      className="w-full min-w-0 h-11 px-3 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-gold box-border"
+                    />
+                  </div>
 
+                  <div className="flex flex-col gap-1 min-w-0">
+                    <label className="text-[11px] font-bold text-zinc-400">日期</label>
+                    <input
+                      type="date"
+                      value={entryDate}
+                      onChange={(e) => setEntryDate(e.target.value)}
+                      className="w-full min-w-0 h-11 px-3 bg-zinc-900 border border-zinc-800 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-gold box-border appearance-none"
+                    />
+                  </div>
+                </div>
+              ) : (
                 <div className="flex flex-col gap-1 min-w-0">
                   <label className="text-[11px] font-bold text-zinc-400">日期</label>
                   <input
@@ -1045,7 +1094,7 @@ export default function AccountingView({
                     className="w-full min-w-0 h-11 px-3 bg-zinc-900 border border-zinc-800 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-gold box-border appearance-none"
                   />
                 </div>
-              </div>
+              )}
 
               {/* 2. 分类标记 (等宽左右两栏，与上下完全对齐) */}
               <div className="flex flex-col gap-1">
@@ -1104,27 +1153,70 @@ export default function AccountingView({
                 </div>
               </div>
 
-              {/* 3. 付款方式 (现金 / 转账，等宽等高对齐) */}
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-bold text-zinc-400">付款方式</label>
+              {/* 3. 付款方式 (+ 仅营业收入时并排显示广告来源，不增加弹窗高度) */}
+              {entryType === 'income' && entryGroup === 'revenue' ? (
                 <div className="grid grid-cols-2 gap-2.5">
-                  {PAYMENT_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setEntryPayment(opt.value)}
-                      className={`w-full h-11 px-3 rounded-xl text-sm font-bold border flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                        entryPayment === opt.value
-                          ? 'bg-gold/20 border-gold/60 text-gold'
-                          : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                      }`}
+                  <div className="flex flex-col gap-1 min-w-0">
+                    <label className="text-[11px] font-bold text-zinc-400">付款方式</label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {PAYMENT_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setEntryPayment(opt.value)}
+                          className={`w-full h-11 px-1.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
+                            entryPayment === opt.value
+                              ? 'bg-gold/20 border-gold/60 text-gold'
+                              : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {renderPaymentIcon(opt.icon)}
+                          <span>{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1 min-w-0">
+                    <label className="text-[11px] font-bold text-zinc-400">
+                      {lang === 'zh' ? '广告来源' : 'Source'}
+                    </label>
+                    <select
+                      value={entrySource}
+                      onChange={(e) => setEntrySource(e.target.value as CustomerSource | '')}
+                      className="w-full min-w-0 h-11 px-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm font-bold text-zinc-100 focus:outline-none focus:border-gold cursor-pointer box-border"
                     >
-                      {renderPaymentIcon(opt.icon)}
-                      <span>{opt.label}</span>
-                    </button>
-                  ))}
+                      <option value="">{lang === 'zh' ? '未分类' : 'Unclassified'}</option>
+                      {CUSTOMER_SOURCE_OPTIONS.map(opt => (
+                        <option key={opt.value} value={opt.value}>
+                          {lang === 'zh' ? opt.zh : opt.en}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-bold text-zinc-400">付款方式</label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {PAYMENT_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setEntryPayment(opt.value)}
+                        className={`w-full h-11 px-3 rounded-xl text-sm font-bold border flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                          entryPayment === opt.value
+                            ? 'bg-gold/20 border-gold/60 text-gold'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {renderPaymentIcon(opt.icon)}
+                        <span>{opt.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* 4. 备注 & 金额 (同一排，等宽等高) */}
               <div className="grid grid-cols-2 gap-2.5">

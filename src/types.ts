@@ -59,6 +59,19 @@ export interface NoteItem {
 export type AccountingType = 'income' | 'expense';
 export type AccountingPaymentMethod = 'cash' | 'bank' | 'ewallet' | 'card';
 export type AccountingGroup = 'revenue' | 'capital_in' | 'capital_out' | 'expense' | 'asset';
+export type CustomerSource =
+  | 'fb_ads'
+  | 'returning'
+  | 'referral'
+  | 'google_web'
+  | 'instagram'
+  | 'other';
+export type ServiceItem = 'divination' | 'amulet' | 'ritual' | 'other';
+
+export interface CachedAdCampaign {
+  id: string;
+  name: string;
+}
 
 export interface AccountingEntry {
   id: string;
@@ -72,6 +85,11 @@ export interface AccountingEntry {
   clientId?: string;
   clientName?: string;
   clientPhone?: string;
+  source?: CustomerSource;
+  campaignId?: string;
+  campaignName?: string;
+  serviceItem?: ServiceItem;
+  goodsCost?: number;
   note?: string;
   billImage?: string;
   createdAt: number;

@@ -5995,6 +5995,7 @@ export default function App() {
           onOpenMenu={() => setIsSideMenuOpen(true)}
           lang={lang}
           onToggleLang={handleSetLang}
+          accountingEntries={accountingEntries}
         />
       )}
 

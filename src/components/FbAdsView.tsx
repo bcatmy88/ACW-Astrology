@@ -23,16 +23,22 @@ import {
   LayoutGrid,
   Lock,
   LogOut,
+  BadgeDollarSign,
 } from 'lucide-react';
-import type { AppLanguage } from '../types';
+import type { AccountingEntry, AppLanguage } from '../types';
+import {
+  DAILY_SALES_TARGET,
+  computeDealsStats,
+  saveCachedCampaigns,
+} from '../lib/adsAccounting';
 import LanguageToggle from './LanguageToggle';
 
-type ViewTab = 'overview' | 'ads' | 'trend' | 'placements';
+type ViewTab = 'overview' | 'ads' | 'trend' | 'placements' | 'deals';
 type AdFilter = 'all' | 'whatsapp' | 'video' | 'active' | 'paused';
 type TrendMetricKey = 'spend' | 'waConversations' | 'thruplay' | 'clicks' | 'impressions';
 
 type AuthState = 'checking' | 'setup_required' | 'login_required' | 'authenticated' | 'error';
-type DatePresetKey = 'today' | 'yesterday' | 'week' | '2weeks' | 'month';
+type DatePresetKey = 'today' | 'yesterday' | 'week' | 'month' | 'max';
 
 const AdsLangContext = React.createContext<AppLanguage>('zh');
 const HIDDEN_STORAGE_KEY = 'fb_ads_hidden_ids';
@@ -215,6 +221,7 @@ interface FbAdsViewProps {
   onOpenMenu: () => void;
   lang?: AppLanguage;
   onToggleLang?: (lang: AppLanguage) => void;
+  accountingEntries?: AccountingEntry[];
 }
 
 function toLocalDateStr(dt: Date): string {
@@ -242,13 +249,12 @@ function getDatePresetRange(preset: DatePresetKey): { since: string; until: stri
     start.setDate(start.getDate() - 6);
     return { since: toLocalDateStr(start), until: toLocalDateStr(today) };
   }
-  if (preset === '2weeks') {
-    const start = new Date(today);
-    start.setDate(start.getDate() - 13);
-    return { since: toLocalDateStr(start), until: toLocalDateStr(today) };
+  if (preset === 'month' || preset === 'max') {
+    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    return { since: toLocalDateStr(monthStart), until: toLocalDateStr(today) };
   }
-  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-  return { since: toLocalDateStr(monthStart), until: toLocalDateStr(today) };
+  const s = toLocalDateStr(today);
+  return { since: s, until: s };
 }
 
 function getDefaultDateRange(): { since: string; until: string } {
@@ -431,11 +437,14 @@ export default function FbAdsView({
   onOpenMenu,
   lang = 'zh',
   onToggleLang,
+  accountingEntries = [],
 }: FbAdsViewProps) {
   const defaultRange = useMemo(() => getDefaultDateRange(), []);
   const [activeTab, setActiveTab] = useState<ViewTab>('overview');
   const [startDate, setStartDate] = useState<string>(defaultRange.since);
   const [endDate, setEndDate] = useState<string>(defaultRange.until);
+  const [isMaxRange, setIsMaxRange] = useState(false);
+  const [maxDisplayRange, setMaxDisplayRange] = useState<{ since: string; until: string } | null>(null);
   const [adFilter, setAdFilter] = useState<AdFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -443,6 +452,7 @@ export default function FbAdsView({
   const [showHidden, setShowHidden] = useState(false);
   const [trendMetric, setTrendMetric] = useState<TrendMetricKey>('spend');
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
+  const [selectedDealDayIdx, setSelectedDealDayIdx] = useState<number | null>(null);
   const [copiedAi, setCopiedAi] = useState(false);
 
   const apiBaseUrl = useMemo(() => getApiBaseUrl(), []);
@@ -663,9 +673,10 @@ export default function FbAdsView({
   };
 
   const fetchAds = useCallback(
-    async (since: string, until: string, acctId?: string) => {
-      if (!authToken || !since || !until) return;
-      if (since > until) {
+    async (since: string, until: string, acctId?: string, useMax = false) => {
+      if (!authToken) return;
+      if (!useMax && (!since || !until)) return;
+      if (!useMax && since > until) {
         setError('开始日期不能晚于结束日期');
         return;
       }
@@ -673,7 +684,9 @@ export default function FbAdsView({
       setError(null);
       setSelectedDayIdx(null);
       try {
-        const qs = new URLSearchParams({ since, until });
+        const qs = new URLSearchParams(
+          useMax ? { date_preset: 'maximum' } : { since, until }
+        );
         if (acctId) qs.set('account_id', acctId);
         const res = await fetch(`${apiBaseUrl}/api/fb-ads?${qs.toString()}`, {
           headers: {
@@ -716,9 +729,18 @@ export default function FbAdsView({
           setSummary(data.summary || null);
           setComparison7d(data.comparison7d || null);
           setAudience2027(Array.isArray(data.audience2027) ? data.audience2027 : []);
-          setAds(Array.isArray(data.ads) ? data.ads : []);
+          const loadedAds = Array.isArray(data.ads) ? data.ads : [];
+          setAds(loadedAds);
+          saveCachedCampaigns(
+            loadedAds
+              .filter(a => a.campaignId && a.campaignName)
+              .map(a => ({ id: a.campaignId, name: a.campaignName }))
+          );
           setPlacements(Array.isArray(data.placements) ? data.placements : []);
           setDaily(Array.isArray(data.daily) ? data.daily : []);
+          if (useMax && data.since && data.until) {
+            setMaxDisplayRange({ since: data.since, until: data.until });
+          }
           if (data.error) setError(data.error);
         }
       } catch (err) {
@@ -732,9 +754,9 @@ export default function FbAdsView({
 
   useEffect(() => {
     if (authState === 'authenticated' && authToken) {
-      fetchAds(startDate, endDate, selectedAccountId || undefined);
+      fetchAds(startDate, endDate, selectedAccountId || undefined, isMaxRange);
     }
-  }, [authState, authToken, startDate, endDate, selectedAccountId, fetchAds]);
+  }, [authState, authToken, startDate, endDate, selectedAccountId, isMaxRange, fetchAds]);
 
   const currency = account?.currency || 'MYR';
 
@@ -783,14 +805,16 @@ export default function FbAdsView({
 
   // Build plain-text Markdown report for "复制给 AI 分析"
   const handleCopyForAi = async () => {
+    const reportSince = isMaxRange ? (maxDisplayRange?.since || startDate) : startDate;
+    const reportUntil = isMaxRange ? (maxDisplayRange?.until || endDate) : endDate;
     const lines: string[] = [];
     lines.push(`# FB 广告分析数据`);
-    lines.push(`日期范围: ${startDate} 至 ${endDate}`);
+    lines.push(`日期范围: ${reportSince} 至 ${reportUntil}`);
     lines.push(`广告账户: ${account?.name || NO_DATA} (${account?.id || NO_DATA}) | 币种: ${currency}`);
     lines.push(`注: Reach 与 Frequency 直接取自 API 所选区间查询，未按日相加；API 未返回字段统一标注「${NO_DATA}」。不同 optimization_goal 的成效已分开列示，未相加。`);
     lines.push('');
 
-    lines.push(`## 一、账户总览 (${startDate} ~ ${endDate})`);
+    lines.push(`## 一、账户总览 (${reportSince} ~ ${reportUntil})`);
     lines.push(`| Spend 花费 | Reach 覆盖 | Freq. 频次 | Impr. 曝光 | Clicks 点击 | Link 链接点击 | CTR | CPM | CPC |`);
     lines.push(`| --- | --- | --- | --- | --- | --- | --- | --- | --- |`);
     lines.push(
@@ -886,6 +910,41 @@ export default function FbAdsView({
         );
       }
     }
+    lines.push('');
+
+    // Privacy-safe aggregate deals data (strictly NO client names, phones, or birth info)
+    lines.push(`## 七、成交数据（关联记账 · 仅统计汇总，不含客户个资）`);
+    lines.push(`注: 仅来源为「FB 广告」的营业收入计入广告成交；全部来源总销售额已分开列示。`);
+    lines.push(`- 广告成交人数 (去重): ${dealsStats.fbCustomerCount}`);
+    lines.push(`- 广告成交单数: ${dealsStats.fbOrderCount}`);
+    lines.push(`- 广告销售额: ${fmtMoney(dealsStats.fbSales, currency)}`);
+    lines.push(`- 平均每单 (广告销售额÷广告单数): ${fmtMoney(dealsStats.avgOrderValue, currency)}`);
+    lines.push(`- 成交率 (成交人数÷WA对话): ${fmtPct(dealsStats.convRate)}`);
+    lines.push(`- 每个付款客户成本 (全部广告花费÷成交人数): ${fmtMoney(dealsStats.costPerBuyer, currency)}`);
+    lines.push(`- 广告后利润 (广告销售额−全部广告花费): ${fmtMoney(dealsStats.profitAfterAds, currency)}`);
+    lines.push(`- 销售额÷广告费: ${dealsStats.roas !== null ? `${dealsStats.roas.toFixed(2)}x` : NO_DATA}`);
+    lines.push('');
+    lines.push(`### 每日广告销售额 (目标 RM${DAILY_SALES_TARGET})`);
+    if (dealsStats.dailySales.length === 0) {
+      lines.push(`${NO_DATA}`);
+    } else {
+      lines.push(`| 日期 | 广告销售额 | 单数 | 达标(RM${DAILY_SALES_TARGET}) |`);
+      lines.push(`| --- | --- | --- | --- |`);
+      for (const ds of dealsStats.dailySales) {
+        lines.push(`| ${ds.date} | ${fmtMoney(ds.fbSales, currency)} | ${ds.fbOrders} | ${ds.fbSales >= DAILY_SALES_TARGET ? '达标' : '未达标'} |`);
+      }
+    }
+    lines.push('');
+    lines.push(`### 全部来源总销售额（与广告销售额分开）`);
+    lines.push(`- 全部来源总单数: ${dealsStats.allOrderCount}`);
+    lines.push(`- 全部来源总销售额: ${fmtMoney(dealsStats.allSales, currency)}`);
+    if (dealsStats.sourceBreakdown.length > 0) {
+      lines.push(`| 来源 | 单数 | 金额 |`);
+      lines.push(`| --- | --- | --- |`);
+      for (const src of dealsStats.sourceBreakdown) {
+        lines.push(`| ${src.labelZh} | ${src.count} | ${fmtMoney(src.amount, currency)} |`);
+      }
+    }
 
     const reportText = lines.join('\n');
     let ok = false;
@@ -922,14 +981,41 @@ export default function FbAdsView({
   const formatTrendVal = (v: number | null) =>
     trendMetric === 'spend' ? fmtMoney(v, currency) : fmtInt(v);
 
+  const displayStartDate = isMaxRange ? (maxDisplayRange?.since || startDate) : startDate;
+  const displayEndDate = isMaxRange ? (maxDisplayRange?.until || endDate) : endDate;
+
+  const dealsStats = useMemo(
+    () =>
+      computeDealsStats({
+        entries: accountingEntries,
+        since: displayStartDate,
+        until: displayEndDate,
+        adSpend: summary?.spend,
+        waConversations: summary?.waConversations,
+        apiDailyDates: daily.map(d => d.date),
+      }),
+    [accountingEntries, displayStartDate, displayEndDate, summary?.spend, summary?.waConversations, daily]
+  );
+
+  const dealChartMax = useMemo(() => {
+    let m = DAILY_SALES_TARGET;
+    for (const d of dealsStats.dailySales) {
+      if (d.fbSales > m) m = d.fbSales;
+    }
+    return m * 1.12;
+  }, [dealsStats.dailySales]);
+
+  const dealTargetLinePct = Math.round((DAILY_SALES_TARGET / dealChartMax) * 100);
+
   const activeDatePreset = useMemo<DatePresetKey | null>(() => {
-    const keys: DatePresetKey[] = ['today', 'yesterday', 'week', '2weeks', 'month'];
+    if (isMaxRange) return 'max';
+    const keys: DatePresetKey[] = ['today', 'yesterday', 'week', 'month'];
     for (const key of keys) {
       const r = getDatePresetRange(key);
       if (startDate === r.since && endDate === r.until) return key;
     }
     return null;
-  }, [startDate, endDate]);
+  }, [startDate, endDate, isMaxRange]);
 
   return (
     <AdsLangContext.Provider value={lang}>
@@ -969,7 +1055,7 @@ export default function FbAdsView({
             <>
               <button
                 type="button"
-                onClick={() => fetchAds(startDate, endDate, selectedAccountId || undefined)}
+                onClick={() => fetchAds(startDate, endDate, selectedAccountId || undefined, isMaxRange)}
                 disabled={loading}
                 className="w-9 h-9 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-60"
                 title="刷新"
@@ -1192,10 +1278,14 @@ export default function FbAdsView({
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           <input
             type="date"
-            value={startDate}
-            max={endDate}
+            value={displayStartDate}
+            max={displayEndDate}
             onChange={e => {
-              if (e.target.value) setStartDate(e.target.value);
+              if (e.target.value) {
+                setIsMaxRange(false);
+                setMaxDisplayRange(null);
+                setStartDate(e.target.value);
+              }
             }}
             aria-label="开始日期"
             className="w-full min-w-0 h-10 px-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-xs sm:text-sm font-mono font-bold text-white focus:outline-none focus:border-gold/60 box-border [color-scheme:dark]"
@@ -1203,10 +1293,14 @@ export default function FbAdsView({
           <span className="text-zinc-600 text-xs font-bold select-none">—</span>
           <input
             type="date"
-            value={endDate}
-            min={startDate}
+            value={displayEndDate}
+            min={displayStartDate}
             onChange={e => {
-              if (e.target.value) setEndDate(e.target.value);
+              if (e.target.value) {
+                setIsMaxRange(false);
+                setMaxDisplayRange(null);
+                setEndDate(e.target.value);
+              }
             }}
             aria-label="结束日期"
             className="w-full min-w-0 h-10 px-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-xs sm:text-sm font-mono font-bold text-white focus:outline-none focus:border-gold/60 box-border [color-scheme:dark]"
@@ -1220,8 +1314,8 @@ export default function FbAdsView({
               { key: 'today', zh: '今天', en: 'Today' },
               { key: 'yesterday', zh: '昨天', en: 'Yesterday' },
               { key: 'week', zh: '七天', en: 'Week' },
-              { key: '2weeks', zh: '两周', en: '2 Weeks' },
               { key: 'month', zh: '整月', en: 'Month' },
+              { key: 'max', zh: 'Max', en: 'Max' },
             ] as const
           ).map(p => {
             const active = activeDatePreset === p.key;
@@ -1230,9 +1324,15 @@ export default function FbAdsView({
                 key={p.key}
                 type="button"
                 onClick={() => {
-                  const range = getDatePresetRange(p.key);
-                  setStartDate(range.since);
-                  setEndDate(range.until);
+                  if (p.key === 'max') {
+                    setIsMaxRange(true);
+                  } else {
+                    const range = getDatePresetRange(p.key);
+                    setIsMaxRange(false);
+                    setMaxDisplayRange(null);
+                    setStartDate(range.since);
+                    setEndDate(range.until);
+                  }
                 }}
                 className={`h-8 rounded-lg border text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
                   active
@@ -1285,7 +1385,7 @@ export default function FbAdsView({
           </span>
           <button
             type="button"
-            onClick={() => fetchAds(startDate, endDate, selectedAccountId || undefined)}
+            onClick={() => fetchAds(startDate, endDate, selectedAccountId || undefined, isMaxRange)}
             className="mt-1 px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-bold text-white whitespace-nowrap cursor-pointer transition-colors"
           >
             重新检测
@@ -1316,7 +1416,7 @@ export default function FbAdsView({
           </div>
           <button
             type="button"
-            onClick={() => fetchAds(startDate, endDate, selectedAccountId || undefined)}
+            onClick={() => fetchAds(startDate, endDate, selectedAccountId || undefined, isMaxRange)}
             className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-xs font-bold text-rose-200 whitespace-nowrap cursor-pointer shrink-0"
           >
             重试
@@ -1335,15 +1435,16 @@ export default function FbAdsView({
       {/* MAIN CONTENT */}
       {!loading && configured && !error && (
         <>
-          {/* 4-TAB NAVIGATION */}
-          <div className="grid grid-cols-4 gap-1 bg-zinc-900/90 border border-zinc-800 p-1 rounded-xl">
+          {/* 5-TAB NAVIGATION (Single row, short 2-char Chinese labels) */}
+          <div className="grid grid-cols-5 gap-1 bg-zinc-900/90 border border-zinc-800 p-1 rounded-xl">
             {(
               [
-                { id: 'overview', label: lang === 'zh' ? '总览' : 'Overview', icon: LayoutGrid },
-                { id: 'ads', label: lang === 'zh' ? `广告 (${visibleAdsCount})` : `Ads (${visibleAdsCount})`, icon: Megaphone },
+                { id: 'overview', label: lang === 'zh' ? '总览' : 'Home', icon: LayoutGrid },
+                { id: 'ads', label: lang === 'zh' ? '广告' : 'Ads', icon: Megaphone, badge: visibleAdsCount },
                 { id: 'trend', label: lang === 'zh' ? '趋势' : 'Trend', icon: BarChart3 },
-                { id: 'placements', label: lang === 'zh' ? '版位' : 'Placements', icon: Layers },
-              ] as const
+                { id: 'placements', label: lang === 'zh' ? '版位' : 'Place', icon: Layers },
+                { id: 'deals', label: lang === 'zh' ? '成交' : 'Deals', icon: BadgeDollarSign },
+              ] as Array<{ id: ViewTab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }>
             ).map(t => {
               const Icon = t.icon;
               const active = activeTab === t.id;
@@ -1352,12 +1453,15 @@ export default function FbAdsView({
                   key={t.id}
                   type="button"
                   onClick={() => setActiveTab(t.id)}
-                  className={`py-2 px-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
+                  className={`py-2 px-1 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
                     active ? 'bg-gold text-zinc-950 shadow-sm' : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
                   <span>{t.label}</span>
+                  {typeof t.badge === 'number' && (
+                    <span className="hidden sm:inline opacity-75">({t.badge})</span>
+                  )}
                 </button>
               );
             })}
@@ -2090,7 +2194,9 @@ export default function FbAdsView({
                   <div className="flex flex-col gap-0.5 min-w-0">
                     <span className="font-bold text-white whitespace-nowrap">每日趋势</span>
                     <span className="text-[10px] font-mono text-zinc-500 whitespace-nowrap truncate">
-                      {startDate === endDate ? startDate : `${startDate} ~ ${endDate}`}
+                      {displayStartDate === displayEndDate
+                        ? displayStartDate
+                        : `${displayStartDate} ~ ${displayEndDate}`}
                     </span>
                   </div>
                   {selectedDayIdx !== null && daily[selectedDayIdx] && (
@@ -2245,6 +2351,244 @@ export default function FbAdsView({
                   );
                 })
               )}
+            </div>
+          )}
+
+          {/* ===================== TAB 5: DEALS (成交) ===================== */}
+          {activeTab === 'deals' && (
+            <div className="flex flex-col gap-3">
+              {/* FB Ads Deals Hero (2 cols, short 2-4 char labels) */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="bg-zinc-900/85 border border-zinc-800 border-t-2 border-t-emerald-500 rounded-2xl p-3 sm:p-4 flex flex-col gap-1.5 min-w-0">
+                  <div className="flex items-center justify-between gap-1 min-w-0">
+                    <MetricLabel en="Buyers" zh="成交人数" />
+                    <span className="text-[10px] font-bold text-zinc-400 whitespace-nowrap shrink-0 tabular-nums">
+                      {lang === 'zh' ? `${dealsStats.fbOrderCount} 单` : `${dealsStats.fbOrderCount} orders`}
+                    </span>
+                  </div>
+                  <span className="text-2xl sm:text-3xl font-black text-white tabular-nums whitespace-nowrap leading-none">
+                    {dealsStats.fbCustomerCount}
+                  </span>
+                </div>
+
+                <div className="bg-zinc-900/85 border border-zinc-800 border-t-2 border-t-gold rounded-2xl p-3 sm:p-4 flex flex-col gap-1.5 min-w-0">
+                  <MetricLabel en="Ad Sales" zh="销售额" />
+                  <span className="text-xl sm:text-3xl font-black text-gold tabular-nums whitespace-nowrap leading-none truncate">
+                    {fmtMoney(dealsStats.fbSales, currency)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Balanced 2x2 / 4-col Core FB Ads Deal KPIs */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="bg-zinc-900/75 border border-zinc-800 rounded-2xl p-3 flex flex-col gap-1 min-w-0">
+                  <MetricLabel en="Avg" zh="平均单价" />
+                  <span className="text-base sm:text-lg font-black text-white tabular-nums whitespace-nowrap truncate">
+                    {fmtMoney(dealsStats.avgOrderValue, currency)}
+                  </span>
+                </div>
+
+                <div className="bg-zinc-900/75 border border-zinc-800 rounded-2xl p-3 flex flex-col gap-1 min-w-0">
+                  <MetricLabel en="Rate" zh="成交率" />
+                  <span className="text-base sm:text-lg font-black text-emerald-400 tabular-nums whitespace-nowrap truncate">
+                    {fmtPct(dealsStats.convRate)}
+                  </span>
+                </div>
+
+                <div className="bg-zinc-900/75 border border-zinc-800 rounded-2xl p-3 flex flex-col gap-1 min-w-0">
+                  <MetricLabel en="CAC" zh="获客成本" />
+                  <span className="text-base sm:text-lg font-black text-sky-400 tabular-nums whitespace-nowrap truncate">
+                    {fmtMoney(dealsStats.costPerBuyer, currency)}
+                  </span>
+                </div>
+
+                <div className="bg-zinc-900/75 border border-zinc-800 rounded-2xl p-3 flex flex-col gap-1 min-w-0">
+                  <MetricLabel en="ROAS" zh="投产比" />
+                  <span className="text-base sm:text-lg font-black text-white tabular-nums whitespace-nowrap truncate">
+                    {dealsStats.roas !== null ? `${dealsStats.roas.toFixed(2)}x` : NO_DATA}
+                  </span>
+                </div>
+              </div>
+
+              {/* Net Profit Highlight Row */}
+              <div className="bg-zinc-900/75 border border-zinc-800 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <MetricLabel en="Profit" zh="广告利润" />
+                  <span className="text-[10px] text-zinc-500 whitespace-nowrap">
+                    {lang === 'zh' ? '销售额 − 广告费' : 'Sales − Ad Spend'}
+                  </span>
+                </div>
+                <span
+                  className={`text-lg sm:text-xl font-black tabular-nums whitespace-nowrap shrink-0 ${
+                    dealsStats.profitAfterAds === null
+                      ? 'text-zinc-400'
+                      : dealsStats.profitAfterAds >= 0
+                      ? 'text-emerald-400'
+                      : 'text-rose-400'
+                  }`}
+                >
+                  {fmtMoney(dealsStats.profitAfterAds, currency)}
+                </span>
+              </div>
+
+              {/* Daily Ad Sales Chart with RM300 Target Line */}
+              <div className="bg-zinc-900/75 border border-zinc-800 rounded-2xl p-4 flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-3 text-xs min-w-0">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="font-bold text-white whitespace-nowrap">
+                      {lang === 'zh' ? '日销趋势' : 'Daily Sales'}
+                    </span>
+                    <span className="text-[10px] font-mono text-zinc-500 whitespace-nowrap truncate">
+                      {lang === 'zh'
+                        ? `目标 RM${DAILY_SALES_TARGET}`
+                        : `Target RM${DAILY_SALES_TARGET}`}
+                    </span>
+                  </div>
+                  {selectedDealDayIdx !== null && dealsStats.dailySales[selectedDealDayIdx] && (
+                    <span className="px-2.5 py-1 rounded-lg bg-zinc-800/90 border border-zinc-700/80 font-mono text-[11px] font-bold text-gold tabular-nums whitespace-nowrap shrink-0">
+                      {formatShortDate(dealsStats.dailySales[selectedDealDayIdx].date)}:{' '}
+                      {fmtMoney(dealsStats.dailySales[selectedDealDayIdx].fbSales, currency)}
+                    </span>
+                  )}
+                </div>
+
+                {dealsStats.dailySales.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-zinc-500">{NO_DATA}</div>
+                ) : (
+                  <div className="w-full overflow-x-auto no-scrollbar">
+                    <div
+                      className="flex flex-col gap-1.5 pt-4 pb-1"
+                      style={{ minWidth: `${Math.max(dealsStats.dailySales.length * 28, 280)}px` }}
+                    >
+                      {/* Bar plot area with exact pixel-aligned RM300 target line */}
+                      <div className="relative h-36">
+                        <div
+                          className="absolute left-0 right-0 border-t border-dashed border-emerald-400/75 pointer-events-none z-10 flex justify-end"
+                          style={{ bottom: `${dealTargetLinePct}%` }}
+                        >
+                          <span className="-mt-4 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-emerald-500/40 text-[9px] font-mono font-bold text-emerald-400 whitespace-nowrap">
+                            RM{DAILY_SALES_TARGET}
+                          </span>
+                        </div>
+
+                        <div className="flex items-end gap-1.5 h-full">
+                          {dealsStats.dailySales.map((d, idx) => {
+                            const hPct =
+                              d.fbSales > 0
+                                ? Math.max(4, Math.round((d.fbSales / dealChartMax) * 100))
+                                : 0;
+                            const hitTarget = d.fbSales >= DAILY_SALES_TARGET;
+                            const active = selectedDealDayIdx === idx;
+                            return (
+                              <button
+                                key={d.date}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedDealDayIdx(idx === selectedDealDayIdx ? null : idx)
+                                }
+                                className="flex-1 h-full flex items-end justify-center cursor-pointer min-w-[20px]"
+                                title={`${d.date}: ${fmtMoney(d.fbSales, currency)}`}
+                              >
+                                {d.fbSales > 0 ? (
+                                  <div
+                                    className={`w-full max-w-[26px] rounded-t-md transition-opacity ${
+                                      hitTarget ? 'bg-emerald-400' : 'bg-amber-400'
+                                    }`}
+                                    style={{
+                                      height: `${hPct}%`,
+                                      opacity: selectedDealDayIdx === null || active ? 0.92 : 0.35,
+                                    }}
+                                  />
+                                ) : (
+                                  <div className="w-full max-w-[26px] h-[2px] bg-zinc-800 rounded-full" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Date labels row */}
+                      <div className="flex items-center gap-1.5">
+                        {dealsStats.dailySales.map((d, idx) => {
+                          const active = selectedDealDayIdx === idx;
+                          return (
+                            <button
+                              key={d.date}
+                              type="button"
+                              onClick={() =>
+                                setSelectedDealDayIdx(idx === selectedDealDayIdx ? null : idx)
+                              }
+                              className={`flex-1 text-center text-[9px] font-mono tabular-nums whitespace-nowrap min-w-[20px] cursor-pointer ${
+                                active ? 'text-white font-bold' : 'text-zinc-500'
+                              }`}
+                            >
+                              {formatShortDate(d.date)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Strictly Separated All-Sources Total Revenue Card */}
+              <div className="bg-zinc-900/50 border border-zinc-700/80 rounded-2xl overflow-hidden mt-1">
+                <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="text-xs font-bold text-zinc-200 whitespace-nowrap">
+                      {lang === 'zh' ? '全部来源' : 'All Sources'}
+                    </span>
+                    <span className="text-[10px] text-zinc-500 whitespace-nowrap">
+                      {lang === 'zh' ? '单独统计，不混入广告销额' : 'Separate from FB Ads sales'}
+                    </span>
+                  </div>
+                  <div className="flex flex-col items-end shrink-0 tabular-nums">
+                    <span className="text-base font-black text-white whitespace-nowrap">
+                      {fmtMoney(dealsStats.allSales, currency)}
+                    </span>
+                    <span className="text-[10px] text-zinc-400 whitespace-nowrap">
+                      {lang === 'zh'
+                        ? `共 ${dealsStats.allOrderCount} 单`
+                        : `${dealsStats.allOrderCount} orders`}
+                    </span>
+                  </div>
+                </div>
+
+                {dealsStats.sourceBreakdown.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-zinc-500">{NO_DATA}</div>
+                ) : (
+                  <div className="divide-y divide-zinc-800/60">
+                    {dealsStats.sourceBreakdown.map(src => (
+                      <div
+                        key={src.key}
+                        className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs tabular-nums"
+                      >
+                        <span
+                          className={`font-bold whitespace-nowrap ${
+                            src.key === 'fb_ads'
+                              ? 'text-emerald-400'
+                              : src.key === 'unclassified'
+                              ? 'text-zinc-500'
+                              : 'text-zinc-200'
+                          }`}
+                        >
+                          {lang === 'zh' ? src.labelZh : src.labelEn}
+                        </span>
+                        <div className="flex items-center gap-4 shrink-0">
+                          <span className="text-zinc-400 whitespace-nowrap">
+                            {lang === 'zh' ? `${src.count} 单` : `${src.count}`}
+                          </span>
+                          <span className="font-bold text-zinc-100 whitespace-nowrap min-w-[76px] text-right">
+                            {fmtMoney(src.amount, currency)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </>
